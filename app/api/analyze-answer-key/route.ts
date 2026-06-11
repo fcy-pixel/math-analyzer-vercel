@@ -8,7 +8,7 @@ export const runtime = "edge";
 import { getGradeCurriculum } from "@/lib/curriculum";
 
 const BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
-const VISION_MODEL = "qwen-vl-plus";
+const VISION_MODEL = "qwen-vl-max";
 const BATCH_SIZE = 1;
 
 export async function POST(req: NextRequest) {

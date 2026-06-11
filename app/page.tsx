@@ -15,7 +15,7 @@ import {
   TabWeakDiagnosis, TabTeaching, TabPractice,
 } from "@/app/components/tabs";
 
-const DEFAULT_VISION_MODEL = "qwen-vl-plus";
+const DEFAULT_VISION_MODEL = "qwen-vl-max";
 const DEFAULT_TEXT_MODEL = "qwen-max";
 
 
