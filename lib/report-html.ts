@@ -1,6 +1,6 @@
 /* HTML export builders for the class report and the practice worksheets,
  * extracted from page.tsx. Pure string builders + a browser download helper. */
-import type { ClassAggregated, ClassInsights, PracticeResult } from "@/lib/types";
+import type { ClassAggregated, ClassInsights, GradeComparison, PracticeResult } from "@/lib/types";
 import { levelClass, LEVEL_COLORS, LEVEL_ORDER } from "@/lib/grading";
 
 /* ───────────── Practice worksheet HTML export ───────────── */
@@ -122,11 +122,21 @@ export function downloadHtmlFile(filename: string, html: string) {
   URL.revokeObjectURL(url);
 }
 
-export function buildClassReportHtml(agg: ClassAggregated | null, insights: ClassInsights | null, grade: string, classLabel: string): string {
+export function buildClassReportHtml(
+  agg: ClassAggregated | null,
+  insights: ClassInsights | null,
+  grade: string,
+  classLabel: string,
+  options?: { isGradeView?: boolean; comparison?: GradeComparison | null },
+): string {
   const dateStr = formatChineseDate();
   if (!agg) {
     return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>數學分析報告</title></head><body style="font-family:system-ui;padding:40px;text-align:center;color:#666;"><p>暫無分析資料。</p></body></html>`;
   }
+  const isGradeView = Boolean(options?.isGradeView);
+  const comparison = options?.comparison ?? null;
+  const scopeText = isGradeView ? "全級" : "全班";
+  const showClassCol = isGradeView || (agg.student_results || []).some(s => Boolean(s.class_name));
   const dist = agg.class_distribution || {};
   const distOrder = LEVEL_ORDER;
   const distColors = LEVEL_COLORS;
@@ -134,6 +144,108 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
   const totalStudents = agg.total_students || totalValid || 0;
   const classAvg = agg.class_average ?? 0;
   const weakCount = (agg.weak_questions || []).length;
+
+  const cmpRateCls = (rate: number | null | undefined) => {
+    if (rate === null || rate === undefined) return "";
+    return rate >= 70 ? "cmp-ok" : rate >= 55 ? "cmp-mid" : "cmp-bad";
+  };
+
+  const comparisonHtml = comparison && comparison.classMetrics.length > 1 ? `
+    <section id="sec-compare" class="section">
+      <h2><span class="sec-icon">🏫</span>跨班表現比較（共 ${comparison.classNames.length} 班）</h2>
+      <h3>各班核心指標對照</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>班別</th>
+              <th class="num">有效人數</th>
+              <th class="num">平均分</th>
+              <th class="num">與全級差</th>
+              <th class="num">優秀 (≥85%)</th>
+              <th class="num">良好及以上</th>
+              <th class="num">需關注 (&lt;55%)</th>
+              <th class="num">弱題數</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${comparison.classMetrics.map(m => {
+              const diff = Math.round((m.average - classAvg) * 10) / 10;
+              const diffStr = diff > 0 ? `+${diff.toFixed(1)}%` : `${diff.toFixed(1)}%`;
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(m.className)}</strong></td>
+                  <td class="num">${m.validStudents}/${m.totalStudents}</td>
+                  <td class="num"><strong>${m.average.toFixed(1)}%</strong></td>
+                  <td class="num">${diffStr}</td>
+                  <td class="num">${m.excellentCount} 人 (${m.excellentRate.toFixed(1)}%)</td>
+                  <td class="num">${m.goodOrAboveCount} 人 (${m.goodOrAboveRate.toFixed(1)}%)</td>
+                  <td class="num">${m.needAttentionCount} 人 (${m.needAttentionRate.toFixed(1)}%)</td>
+                  <td class="num">${m.weakQuestionCount} 題</td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${comparison.strandRows.length ? `
+        <h3>各課程範疇跨班正確率</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>範疇</th>
+                <th class="num">全級</th>
+                ${comparison.classNames.map(c => `<th class="num">${escapeHtml(c)}</th>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${comparison.strandRows.map(r => `
+                <tr>
+                  <td><strong>${escapeHtml(r.strand)}</strong></td>
+                  <td class="num ${cmpRateCls(r.gradeRate)}"><strong>${r.gradeRate}%</strong></td>
+                  ${comparison.classNames.map(c => {
+                    const v = r.byClass[c];
+                    return `<td class="num ${cmpRateCls(v)}">${v !== null && v !== undefined ? `${v}%` : "—"}</td>`;
+                  }).join("")}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : ""}
+      ${comparison.questionRows.length ? `
+        <h3>逐題跨班正確率矩陣</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>題號</th>
+                <th>主題</th>
+                <th class="num">全級</th>
+                ${comparison.classNames.map(c => `<th class="num">${escapeHtml(c)}</th>`).join("")}
+                <th class="num">班差</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${comparison.questionRows.map(q => `
+                <tr>
+                  <td><strong>${escapeHtml(q.question_ref)}</strong></td>
+                  <td>${escapeHtml(q.topic || "—")}</td>
+                  <td class="num ${cmpRateCls(q.gradeRate)}"><strong>${q.gradeRate}%</strong></td>
+                  ${comparison.classNames.map(c => {
+                    const v = q.byClass[c];
+                    return `<td class="num ${cmpRateCls(v)}">${v !== null && v !== undefined ? `${v}%` : "—"}</td>`;
+                  }).join("")}
+                  <td class="num">${q.spread}%${q.isClassGap ? " (差大)" : ""}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : ""}
+    </section>
+  ` : "";
 
   // 成績分佈 — 堆疊水平條 + 圖例
   const distSegments = distOrder.map(k => {
@@ -164,6 +276,7 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
     return `
       <tr class="lv-${lv}">
         <td class="rank-cell">${medal}</td>
+        ${showClassCol ? `<td>${escapeHtml(r.class_name || "—")}</td>` : ""}
         <td><strong>${escapeHtml(r.student_name)}</strong></td>
         <td class="num">${r.total_marks_awarded}/${r.total_marks_possible}</td>
         <td class="num"><span class="pct-pill lv-${lv}">${pctNum.toFixed(1)}%</span></td>
@@ -285,6 +398,7 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
     <details class="student-block lv-${lv}" ${idx < 3 ? "open" : ""}>
       <summary>
         <span class="stu-icon">🧑‍🎓</span>
+        ${showClassCol && s.class_name ? `<span class="chip">${escapeHtml(s.class_name)}</span>` : ""}
         <span class="stu-name">${escapeHtml(s.student_name)}</span>
         <span class="stu-score">${s.total_marks_awarded}/${s.total_marks_possible}</span>
         <span class="pct-pill lv-${lv}">${pctNum.toFixed(1)}%</span>
@@ -465,6 +579,9 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
   tbody tr:nth-child(even) td { background: #fafbfc; }
   tbody tr:hover td { background: #f0f4ff; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.cmp-ok { background: #e8f5e9 !important; color: #1b5e20; font-weight: 600; }
+  td.cmp-mid { background: #fff8e1 !important; color: #7a5200; font-weight: 600; }
+  td.cmp-bad { background: #ffebee !important; color: #b71c1c; font-weight: 600; }
   /* Pills & badges */
   .pct-pill {
     display: inline-block; padding: 2px 10px;
@@ -664,6 +781,7 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
 <div class="wrap">
   <nav class="toc" aria-label="目錄">
     <a href="#sec-overview">📋 整體概覽</a>
+    ${comparisonHtml ? `<a href="#sec-compare">🏫 跨班比較</a>` : ""}
     <a href="#sec-rank">🏅 學生成績</a>
     <a href="#sec-strand">📊 各範疇</a>
     ${weakCount ? `<a href="#sec-weak">🎯 弱項題目</a>` : ""}
@@ -678,19 +796,21 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
     <div class="metrics">
       <div class="metric"><div class="label">學生總數</div><div class="value">${totalStudents}</div><div class="sub">含未批改</div></div>
       <div class="metric"><div class="label">成功批改</div><div class="value">${totalValid}</div><div class="sub">有效樣本</div></div>
-      <div class="metric"><div class="label">全班平均</div><div class="value">${classAvg.toFixed(1)}%</div><div class="sub">總得分率</div></div>
+      <div class="metric"><div class="label">${scopeText}平均</div><div class="value">${classAvg.toFixed(1)}%</div><div class="sub">總得分率</div></div>
       <div class="metric"><div class="label">弱項題目</div><div class="value">${weakCount}</div><div class="sub">需重點關注</div></div>
     </div>
     <h3>📈 成績分佈</h3>
     ${distBar}
   </section>
 
+  ${comparisonHtml}
+
   <section id="sec-rank" class="section">
     <h2><span class="sec-icon">🏅</span>學生成績排行</h2>
     <div style="overflow-x:auto;">
       <table>
-        <thead><tr><th class="num" style="width:60px;">名次</th><th>姓名</th><th class="num">得分</th><th class="num">百分比</th><th>等級</th></tr></thead>
-        <tbody>${rankingRows || `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">暫無排名資料</td></tr>`}</tbody>
+        <thead><tr><th class="num" style="width:60px;">名次</th>${showClassCol ? "<th>班別</th>" : ""}<th>姓名</th><th class="num">得分</th><th class="num">百分比</th><th>等級</th></tr></thead>
+        <tbody>${rankingRows || `<tr><td colspan="${showClassCol ? 6 : 5}" class="muted" style="text-align:center;padding:20px;">暫無排名資料</td></tr>`}</tbody>
       </table>
     </div>
   </section>
@@ -702,7 +822,7 @@ export function buildClassReportHtml(agg: ClassAggregated | null, insights: Clas
 
   ${weakCount ? `
     <section id="sec-weak" class="section">
-      <h2><span class="sec-icon">🎯</span>全班弱項題目</h2>
+      <h2><span class="sec-icon">🎯</span>${scopeText}弱項題目</h2>
       <div class="weak-grid">${weakCards}</div>
     </section>
   ` : ""}

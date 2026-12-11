@@ -1,30 +1,93 @@
 "use client";
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useMemo, type ChangeEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import { aggregateStudentResults } from "@/lib/aggregate";
-import type { StudentResult, ClassAggregated, ClassInsights, AnswerKeyQuestion, PracticeResult } from "@/lib/types";
-import { performanceLevel } from "@/lib/grading";
+import type {
+  ClassInsights,
+  AnswerKeyQuestion,
+  PracticeResult,
+  ClassBatch,
+  MarkingMode,
+} from "@/lib/types";
+import { QWEN_VISION_MODEL } from "@/lib/qwen-models";
+import { partitionQuestionResults } from "@/lib/question-results";
 import {
-  type RenderMode, type StudentProgressItem, STUDENT_STATUS_LABELS,
-  loadPdfDocument, pdfToImages, imageToBase64, renderPdfPagesToImages,
-  approxBase64Mb, shrinkImagesToFit, splitImagesByBudget,
+  buildReviewedResults,
+  pendingReview,
+  validTeacherMark,
+  type GradingPaper,
+  type GradingRun,
+  type TeacherMark,
+} from "@/lib/teacher-review";
+import { TeacherReview } from "@/app/components/teacher-review";
+import {
+  type RenderMode,
+  type StudentProgressItem,
+  PDF_RENDER_PRESETS,
+  STUDENT_STATUS_LABELS,
+  loadPdfDocument,
+  prepareAnswerKeyPdf,
+  imageToBase64,
+  renderPdfPagesToImages,
+  approxBase64Mb,
+  shrinkImagesToFit,
+  splitImagesByBudget,
 } from "@/lib/pdf";
 import { buildClassReportHtml, downloadHtmlFile, formatChineseDate } from "@/lib/report-html";
 import {
-  TabOverview, TabRanking, TabAutoMarking, TabQuestionStats, TabHeatmap,
-  TabWeakDiagnosis, TabTeaching, TabPractice,
+  buildExportPayload,
+  buildGradeSummary,
+  downloadJsonFile,
+  mergeClassBatches,
+  parseAssessmentJson,
+  studentPracticeKey,
+} from "@/lib/grade-compare";
+import {
+  TabOverview,
+  TabRanking,
+  TabAutoMarking,
+  TabQuestionStats,
+  TabHeatmap,
+  TabWeakDiagnosis,
+  TabTeaching,
+  TabPractice,
 } from "@/app/components/tabs";
+import { TabClassCompare } from "@/app/components/class-compare";
 
-const DEFAULT_VISION_MODEL = "qwen-vl-max";
 const DEFAULT_TEXT_MODEL = "qwen-max";
+const KEITSZ_SUFFIXES = ["信", "望", "愛", "德", "智"];
 
+type TabId =
+  | "overview"
+  | "compare"
+  | "ranking"
+  | "automark"
+  | "qstats"
+  | "heatmap"
+  | "weak"
+  | "teaching"
+  | "practice"
+  | "export";
+
+interface CachedAnswerKey {
+  signature: string;
+  grade: string;
+  questionSchema: AnswerKeyQuestion[];
+  excludedRefs: string[];
+}
+
+function fileSignature(file: File, renderMode: RenderMode): string {
+  return `${file.name}:${file.size}:${file.lastModified}:${renderMode}`;
+}
 
 export default function MathAnalyzer() {
   // Config state
   const [grade, setGrade] = useState("P4");
+  const [className, setClassName] = useState("4信");
   const [pagesPerStudent, setPagesPerStudent] = useState(4);
-  const [renderMode, setRenderMode] = useState<RenderMode>("balanced");
-  const [classLabel, setClassLabel] = useState("");
+  const [renderMode, setRenderMode] = useState<RenderMode>("accurate");
+  const [markingMode, setMarkingMode] = useState<MarkingMode>("teacher_marked");
+  const [assessmentLabel, setAssessmentLabel] = useState("");
   const [namesText, setNamesText] = useState("");
 
   // File state
@@ -32,26 +95,36 @@ export default function MathAnalyzer() {
   const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
   const studentPdfRef = useRef<HTMLInputElement>(null);
   const answerKeyRef = useRef<HTMLInputElement>(null);
+  const jsonImportRef = useRef<HTMLInputElement>(null);
+
+  // Shared answer key cache (reused across classes in the same grade)
+  const [cachedAnswerKey, setCachedAnswerKey] = useState<CachedAnswerKey | null>(null);
 
   // Analysis state
   const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusMsg, setStatusMsg] = useState("");
   const [studentProgress, setStudentProgress] = useState<StudentProgressItem[]>([]);
-  const [errorLog, setErrorLog] = useState<string[]>([]);
+  const runLock = useRef(false);
+  const [reviewRun, setReviewRun] = useState<GradingRun | null>(null);
+  const [reviewError, setReviewError] = useState("");
+  const [publishingReport, setPublishingReport] = useState(false);
 
-  // Results
-  const [agg, setAgg] = useState<ClassAggregated | null>(null);
-  const [insights, setInsights] = useState<ClassInsights | null>(null);
-  // Actual model names reported by the API (kept in sync automatically).
-  const [modelName, setModelName] = useState(DEFAULT_VISION_MODEL);
+  // Multi-class & Grade state
+  const [classBatches, setClassBatches] = useState<ClassBatch[]>([]);
+  const [activeScope, setActiveScope] = useState<string>("ALL");
+  const [gradeInsights, setGradeInsights] = useState<ClassInsights | null>(null);
+  const [generatingInsights, setGeneratingInsights] = useState(false);
+  const [importNotice, setImportNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Actual model names reported by the API
+  const [modelName, setModelName] = useState(QWEN_VISION_MODEL);
   const [textModelName, setTextModelName] = useState(DEFAULT_TEXT_MODEL);
 
   // Tab
-  const [activeTab, setActiveTab] = useState(0);
-  const TABS = ["📋 整體概覽", "🏅 學生成績", "✏️ 自動批改", "📝 逐題分析", "🔥 弱點熱圖", "🎯 弱點診斷", "💡 教學建議", "📝 弱點練習", "📥 匯出報告"];
+  const [activeTab, setActiveTab] = useState<TabId>("overview");
 
-  // Practice state
+  // Practice state (keyed by studentPracticeKey)
   const [practiceNumQ, setPracticeNumQ] = useState(5);
   const [practiceDiff, setPracticeDiff] = useState("適中");
   const [practiceResults, setPracticeResults] = useState<Record<string, PracticeResult>>({});
@@ -67,84 +140,449 @@ export default function MathAnalyzer() {
       const doc = await loadPdfDocument(file);
       setTotalPdfPages(doc.numPages);
       void doc.destroy();
-    } catch { setTotalPdfPages(0); }
+    } catch {
+      setTotalPdfPages(0);
+    }
   }, []);
 
   const estStudents = totalPdfPages ? Math.ceil(totalPdfPages / pagesPerStudent) : 0;
+  const gradeNumber = grade.replace(/^P/i, "");
+  const quickClassOptions = KEITSZ_SUFFIXES.map(suffix => `${gradeNumber}${suffix}`);
+
+  const answerKeyCacheValid = Boolean(
+    cachedAnswerKey &&
+    answerKeyFile &&
+    cachedAnswerKey.grade === grade &&
+    cachedAnswerKey.signature === fileSignature(answerKeyFile, renderMode),
+  );
+
+  // Derived grade & class summary
+  const gradeSummary = useMemo(
+    () => (classBatches.length ? buildGradeSummary(classBatches) : null),
+    [classBatches],
+  );
+
+  const hasMultipleClasses = classBatches.length >= 2;
+  const effectiveScope = useMemo(() => {
+    if (!classBatches.length) return "ALL";
+    if (activeScope === "ALL" && hasMultipleClasses) return "ALL";
+    if (classBatches.some(b => b.className === activeScope)) return activeScope;
+    return hasMultipleClasses ? "ALL" : classBatches[0].className;
+  }, [activeScope, classBatches, hasMultipleClasses]);
+
+  const isGradeView = effectiveScope === "ALL" && hasMultipleClasses;
+  const activeBatch = !isGradeView ? classBatches.find(b => b.className === effectiveScope) ?? null : null;
+  const activeAgg = useMemo(() => {
+    if (!gradeSummary) return null;
+    return isGradeView ? gradeSummary.gradeAgg : gradeSummary.byClass[effectiveScope] ?? null;
+  }, [gradeSummary, isGradeView, effectiveScope]);
+  const activeInsights = isGradeView ? gradeInsights : activeBatch?.insights ?? null;
+  const reportGrade = activeBatch?.grade || classBatches[0]?.grade || grade;
+  const reportAssessmentLabel = activeBatch?.assessmentLabel || classBatches[0]?.assessmentLabel || assessmentLabel;
+
+  const tabs: { id: TabId; label: string }[] = useMemo(() => {
+    const list: { id: TabId; label: string }[] = [
+      { id: "overview", label: "📋 整體概覽" },
+    ];
+    if (isGradeView) {
+      list.push({ id: "compare", label: "🏫 班別比較" });
+    }
+    list.push(
+      { id: "ranking", label: "🏅 學生成績" },
+      { id: "automark", label: "✏️ 自動批改" },
+      { id: "qstats", label: "📝 逐題分析" },
+      { id: "heatmap", label: "🔥 弱點熱圖" },
+      { id: "weak", label: "🎯 弱點診斷" },
+      { id: "teaching", label: "💡 教學建議" },
+      { id: "practice", label: "📝 弱點練習" },
+      { id: "export", label: "📥 匯出報告" },
+    );
+    return list;
+  }, [isGradeView]);
+
+  const currentTab: TabId = tabs.some(t => t.id === activeTab) ? activeTab : "overview";
+
+  function handleGradeChange(nextGrade: string) {
+    const nextNum = nextGrade.replace(/^P/i, "");
+    setGrade(nextGrade);
+    setClassName(prev => {
+      const m = prev.trim().match(/^\d+(.*)$/);
+      if (m && m[1]) return `${nextNum}${m[1]}`;
+      return prev;
+    });
+  }
 
   function updateStudentProgress(index: number, patch: Partial<StudentProgressItem>) {
     setStudentProgress(prev => prev.map(item => item.index === index ? { ...item, ...patch } : item));
   }
 
+  function prepareNextClass() {
+    setStudentPdf(null);
+    setTotalPdfPages(0);
+    setNamesText("");
+    setStudentProgress([]);
+    setProgress(0);
+    setStatusMsg("");
+    if (studentPdfRef.current) studentPdfRef.current.value = "";
+    const used = new Set(classBatches.map(b => b.className));
+    const nextSuggested = quickClassOptions.find(opt => !used.has(opt));
+    if (nextSuggested) setClassName(nextSuggested);
+  }
+
+  async function requestAiInsights(params: {
+    aggregated: NonNullable<typeof activeAgg>;
+    targetGrade: string;
+    scopeLabel: string;
+    classComparison?: unknown[];
+  }): Promise<ClassInsights | null> {
+    try {
+      const response = await fetch("/api/generate-insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aggregated: params.aggregated,
+          grade: params.targetGrade,
+          scopeLabel: params.scopeLabel,
+          classComparison: params.classComparison,
+        }),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (typeof data?._model === "string") setTextModelName(data._model);
+      return data as ClassInsights;
+    } catch {
+      return null;
+    }
+  }
+
+  async function generateInsightsForActiveScope() {
+    if (!activeAgg || activeAgg.error || generatingInsights) return;
+    setGeneratingInsights(true);
+    try {
+      const scopeLabel = isGradeView
+        ? `全級（${gradeSummary?.classNames.join("、") || ""}）`
+        : activeBatch?.className || "全班";
+      const classComparisonPayload = isGradeView && gradeSummary
+        ? gradeSummary.comparison.classMetrics.map(m => ({
+            className: m.className,
+            validStudents: m.validStudents,
+            average: m.average,
+            excellentRate: m.excellentRate,
+            needAttentionCount: m.needAttentionCount,
+            weakQuestionCount: m.weakQuestionCount,
+          }))
+        : undefined;
+
+      const generated = await requestAiInsights({
+        aggregated: activeAgg,
+        targetGrade: reportGrade,
+        scopeLabel,
+        classComparison: classComparisonPayload,
+      });
+
+      if (generated && !generated.parse_error) {
+        if (isGradeView) {
+          setGradeInsights(generated);
+        } else if (activeBatch) {
+          setClassBatches(prev =>
+            prev.map(b => b.className === activeBatch.className ? { ...b, insights: generated } : b),
+          );
+        }
+      }
+    } finally {
+      setGeneratingInsights(false);
+    }
+  }
+
+  async function finishReport(run: GradingRun) {
+    const { results, expectedQuestions } = buildReviewedResults(run);
+    const aggregated = aggregateStudentResults(results, expectedQuestions);
+    setStatusMsg(`正在生成 ${run.className} 班級報告…`);
+    const classInsights = !aggregated.error
+      ? await requestAiInsights({
+          aggregated,
+          targetGrade: run.grade,
+          scopeLabel: run.className,
+        })
+      : null;
+
+    const newBatch: ClassBatch = {
+      className: run.className,
+      grade: run.grade,
+      assessmentLabel: run.classLabel,
+      expectedQuestions,
+      studentResults: results,
+      insights: classInsights,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setCachedAnswerKey(prev =>
+      prev && prev.grade === run.grade
+        ? { ...prev, excludedRefs: [...run.excluded] }
+        : prev,
+    );
+
+    const { merged, updated } = mergeClassBatches(classBatches, [newBatch]);
+    setClassBatches(merged);
+    setGradeInsights(null);
+    setActiveScope(run.className);
+    setActiveTab("overview");
+    setImportNotice({
+      type: "success",
+      text: `${updated.length ? "已更新" : "已加入"} ${run.className}（${results.length} 位學生，平均 ${aggregated.class_average}%）。目前共收錄 ${merged.length} 班${merged.length >= 2 ? "，可隨時切換至「全級總覽」與「班別比較」" : "，繼續批改或匯入其他班別即可自動合併全級數據"}。`,
+    });
+
+    setStudentProgress(items => items.map((item, index) => ({
+      ...item,
+      status: "done",
+      detail: `完成 ${results[index].percentage}%`,
+    })));
+    setProgress(100);
+    setStatusMsg(`完成批改 ${run.className}：${results.length} / ${run.papers.length} 份試卷`);
+    setReviewRun(null);
+  }
+
+  function saveTeacherMark(index: number, ref: string, mark: TeacherMark | null) {
+    if (runLock.current) return;
+    setReviewRun(current => {
+      if (!current) return current;
+      return {
+        ...current,
+        papers: current.papers.map(paper => {
+          if (paper.index !== index) return paper;
+          const issue = paper.pending.find(item => item.question.question_ref === ref);
+          if (!issue || (mark && !validTeacherMark(issue, mark))) return paper;
+          const teacherMarks = new Map(paper.teacherMarks);
+          if (mark) teacherMarks.set(ref, mark);
+          else teacherMarks.delete(ref);
+          return { ...paper, teacherMarks };
+        }),
+      };
+    });
+  }
+
+  function toggleExcluded(ref: string) {
+    if (runLock.current) return;
+    setReviewRun(current => {
+      if (!current) return current;
+      const excluded = new Set(current.excluded);
+      if (excluded.has(ref)) excluded.delete(ref);
+      else if (current.answerKey.length - excluded.size > 1) excluded.add(ref);
+      return { ...current, excluded };
+    });
+  }
+
+  async function publishReviewedReport() {
+    if (runLock.current || !reviewRun || reviewRun.papers.some(paper => pendingReview(paper, reviewRun.excluded).length)) return;
+    runLock.current = true;
+    setReviewError("");
+    setPublishingReport(true);
+    try {
+      await finishReport(reviewRun);
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "未能生成報告，請重試。");
+    } finally {
+      setPublishingReport(false);
+      runLock.current = false;
+    }
+  }
+
+  /* ───────────── JSON IMPORT / EXPORT ───────────── */
+  async function handleJsonImport(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!files.length) return;
+
+    const incomingBatches: ClassBatch[] = [];
+    const errors: string[] = [];
+    let importedGrade = "";
+    let importedLabel = "";
+
+    for (const file of files) {
+      try {
+        const text = await file.text();
+        const payload = parseAssessmentJson(text);
+        if (!importedGrade) importedGrade = payload.grade;
+        if (!importedLabel && payload.assessmentLabel) importedLabel = payload.assessmentLabel;
+        incomingBatches.push(...payload.classes);
+      } catch (err) {
+        errors.push(`${file.name}：${err instanceof Error ? err.message : "讀取失敗"}`);
+      }
+    }
+
+    if (!incomingBatches.length) {
+      setImportNotice({
+        type: "error",
+        text: errors.length ? `匯入失敗：${errors.join("；")}` : "沒有可匯入的班級數據。",
+      });
+      return;
+    }
+
+    const existingGrade = classBatches[0]?.grade;
+    if (existingGrade && importedGrade && existingGrade !== importedGrade) {
+      const ok = window.confirm(`目前已有 ${existingGrade} 數據，匯入檔案為 ${importedGrade}。確定仍要合併嗎？`);
+      if (!ok) return;
+    }
+
+    const { merged, added, updated } = mergeClassBatches(classBatches, incomingBatches);
+    if (!classBatches.length) {
+      if (importedGrade) setGrade(importedGrade);
+      if (importedLabel) setAssessmentLabel(importedLabel);
+    }
+    setClassBatches(merged);
+    setGradeInsights(null);
+    if (merged.length >= 2) {
+      setActiveScope("ALL");
+      setActiveTab("compare");
+    } else if (merged.length === 1) {
+      setActiveScope(merged[0].className);
+      setActiveTab("overview");
+    }
+
+    const parts: string[] = [];
+    if (added.length) parts.push(`新增：${added.join("、")}`);
+    if (updated.length) parts.push(`更新：${updated.join("、")}`);
+    if (errors.length) parts.push(`略過錯誤檔：${errors.join("；")}`);
+    setImportNotice({
+      type: errors.length ? "error" : "success",
+      text: `匯入完成（目前共 ${merged.length} 班）— ${parts.join("；")}`,
+    });
+  }
+
+  function exportSingleClassJson(batch: ClassBatch) {
+    const payload = buildExportPayload({
+      grade: batch.grade,
+      assessmentLabel: batch.assessmentLabel,
+      classes: [batch],
+      answerKey: cachedAnswerKey?.grade === batch.grade ? cachedAnswerKey.questionSchema : undefined,
+      excludedRefs: cachedAnswerKey?.grade === batch.grade ? cachedAnswerKey.excludedRefs : undefined,
+    });
+    downloadJsonFile(`數學班級數據_${batch.grade}_${batch.className}_${formatChineseDate()}.json`, payload);
+  }
+
+  function exportAllClassesJson() {
+    if (!classBatches.length) return;
+    const payload = buildExportPayload({
+      grade: reportGrade,
+      assessmentLabel: reportAssessmentLabel,
+      classes: classBatches,
+      answerKey: cachedAnswerKey?.grade === reportGrade ? cachedAnswerKey.questionSchema : undefined,
+      excludedRefs: cachedAnswerKey?.grade === reportGrade ? cachedAnswerKey.excludedRefs : undefined,
+    });
+    const labelPart = reportAssessmentLabel || "全級";
+    downloadJsonFile(`數學全級數據_${reportGrade}_${labelPart}_${formatChineseDate()}.json`, payload);
+  }
+
+  function removeClassBatch(targetClassName: string) {
+    if (!window.confirm(`確定從本次分析中移除「${targetClassName}」嗎？`)) return;
+    const next = classBatches.filter(b => b.className !== targetClassName);
+    setClassBatches(next);
+    setGradeInsights(null);
+    if (activeScope === targetClassName) {
+      setActiveScope(next.length >= 2 ? "ALL" : next[0]?.className || "ALL");
+    }
+  }
+
+  function clearAllBatches() {
+    if (!window.confirm("確定清空所有已收錄的班級數據嗎？（建議先匯出 JSON 備份）")) return;
+    setClassBatches([]);
+    setGradeInsights(null);
+    setPracticeResults({});
+    setActiveScope("ALL");
+    setImportNotice(null);
+  }
+
   /* ───────────── MAIN ANALYSIS ───────────── */
   async function runAnalysis() {
-    if (!studentPdf) return;
+    if (runLock.current || !studentPdf) return;
     if (!answerKeyFile) {
       alert("請先上傳答案鍵。系統需要答案鍵作準確、快速的批改。");
       return;
     }
+    const cleanClassName = className.trim() || `${gradeNumber}班${classBatches.length + 1}`;
+    if (
+      classBatches.some(b => b.className === cleanClassName) &&
+      !window.confirm(`「${cleanClassName}」已存在於已收錄清單，重新批改會覆蓋該班舊數據。要繼續嗎？`)
+    ) {
+      return;
+    }
+    if (
+      reviewRun &&
+      (reviewRun.excluded.size > 0 || reviewRun.papers.some(paper => paper.teacherMarks.size > 0)) &&
+      !window.confirm("重新批改會清除目前尚未儲存的覆核得分。要繼續嗎？")
+    ) {
+      return;
+    }
+
+    runLock.current = true;
     setAnalyzing(true);
+    setReviewRun(null);
+    setReviewError("");
     setProgress(0);
-    setStatusMsg("準備中…");
-    setErrorLog([]);
+    setStatusMsg(`準備批改 ${cleanClassName}…`);
     setStudentProgress([]);
-    setAgg(null);
-    setInsights(null);
-    setPracticeResults({});
     let studentDoc: PDFDocumentProxy | null = null;
 
     try {
-      // Step 1: Load PDF once; pages are rendered per student to avoid a long blocking conversion.
-      setStatusMsg("📖 正在讀取試卷 PDF（準備讀檔）…");
+      // Step 1: Load student PDF
+      setStatusMsg(`📖 正在讀取 ${cleanClassName} 試卷 PDF…`);
       studentDoc = await loadPdfDocument(studentPdf, (message, percent) => {
-        setStatusMsg(`📖 正在讀取試卷 PDF：${message}`);
+        setStatusMsg(`📖 正在讀取 ${cleanClassName} 試卷 PDF：${message}`);
         if (typeof percent === "number") setProgress(Math.min(5, Math.max(1, Math.round(percent * 0.05))));
       });
       const totalPages = studentDoc.numPages;
       setTotalPdfPages(totalPages);
       setProgress(5);
 
-      // Step 2: Optional answer key
-      let questionSchema: AnswerKeyQuestion[] = [];
-      if (answerKeyFile) {
+      // Step 2: Reuse cached answer key or analyze once
+      let questionSchema: AnswerKeyQuestion[];
+      let initialExcluded: string[] = [];
+      const sig = fileSignature(answerKeyFile, renderMode);
+
+      if (cachedAnswerKey && cachedAnswerKey.grade === grade && cachedAnswerKey.signature === sig) {
+        questionSchema = cachedAnswerKey.questionSchema;
+        initialExcluded = cachedAnswerKey.excludedRefs;
+        setStatusMsg(`✅ 已沿用共用答案鍵（${questionSchema.length} 題），開始批改 ${cleanClassName}`);
+        setProgress(15);
+      } else {
+        setStatusMsg("📋 正在準備答案鍵…");
+        const isPdf = answerKeyFile.type === "application/pdf" || /\.pdf$/i.test(answerKeyFile.name);
+        const answerKey = isPdf
+          ? await prepareAnswerKeyPdf(
+              answerKeyFile,
+              renderMode,
+              (done, total) => setStatusMsg(`📋 正在轉換答案鍵圖片 ${done}/${total} 頁…`),
+              message => setStatusMsg(`📋 正在讀取答案鍵：${message}`),
+            )
+          : { images: await imageToBase64(answerKeyFile) };
         setStatusMsg("📋 正在分析答案鍵…");
-        let keyImages: string[];
-        if (answerKeyFile.type === "application/pdf") {
-          keyImages = await pdfToImages(
-            answerKeyFile,
-            renderMode,
-            (done, total) => setStatusMsg(`📋 正在轉換答案鍵圖片 ${done}/${total} 頁…`),
-            (message) => setStatusMsg(`📋 正在讀取答案鍵：${message}`),
-          );
-        } else {
-          keyImages = await imageToBase64(answerKeyFile);
-        }
         const keyResp = await fetch("/api/analyze-answer-key", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ images: keyImages, grade }),
+          body: JSON.stringify({ ...answerKey, grade }),
         });
-        const keyData = await keyResp.json();
-        if (!keyResp.ok || keyData.error) {
-          throw new Error(`答案鍵分析失敗：${keyData.error || `HTTP ${keyResp.status}`}`);
+        const keyData = await keyResp.json().catch(() => null);
+        if (!keyResp.ok || !keyData || keyData.error) {
+          throw new Error(`答案鍵分析失敗：${keyData?.error || `HTTP ${keyResp.status}`}`);
         }
-        if (keyData.question_schema && keyData.question_schema.length > 0) {
-          questionSchema = keyData.question_schema;
-          setStatusMsg(`✅ 已從答案鍵識別 ${questionSchema.length} 題`);
-        } else {
-          const debugInfo = keyData.debug_raw ? `\n\nAI 回應（除錯）：${keyData.debug_raw.join(" | ")}` : "";
-          throw new Error(`答案鍵分析完成，但未能識別出任何題目。AI 可能無法讀取圖片，請嘗試：\n1. 確認上傳的是答案版（有正確答案的那份）\n2. 切換到「精確」渲染模式後重試\n3. 若上傳的是圖片檔，請確保清晰度足夠${debugInfo}`);
+        if (!Array.isArray(keyData.question_schema) || !keyData.question_schema.length) {
+          throw new Error("答案鍵未能識別出題目。請確認檔案列有題號及正確答案，並使用清晰的原檔。");
         }
+        questionSchema = keyData.question_schema;
+        setCachedAnswerKey({ signature: sig, grade, questionSchema, excludedRefs: [] });
+        if (typeof keyData._model === "string" && keyData._model) setModelName(keyData._model);
+        setStatusMsg(`✅ 已從答案鍵識別 ${questionSchema.length} 題`);
         setProgress(15);
       }
 
       // Step 3: Split into per-student chunks
       const studentNames = namesText.trim().split("\n").filter(Boolean).map(n => n.trim());
       const chunks: { index: number; startPage: number; endPage: number; name: string }[] = [];
-      for (let page = 1; page <= totalPages; page += pagesPerStudent) {
+      const pagesPerPaper = Math.max(1, Math.min(20, pagesPerStudent));
+      for (let page = 1; page <= totalPages; page += pagesPerPaper) {
         const idx = chunks.length;
         const name = studentNames[idx] || `學生${idx + 1}`;
-        chunks.push({ index: idx + 1, startPage: page, endPage: Math.min(page + pagesPerStudent - 1, totalPages), name });
+        chunks.push({ index: idx + 1, startPage: page, endPage: Math.min(page + pagesPerPaper - 1, totalPages), name });
       }
       setStudentProgress(chunks.map(chunk => ({
         ...chunk,
@@ -155,18 +593,18 @@ export default function MathAnalyzer() {
       })));
 
       // Step 4: Analyze each student (concurrency-limited pipeline)
-      const allResults: StudentResult[] = [];
-      const baseProgress = answerKeyFile ? 15 : 5;
+      const papers: GradingPaper[] = [];
+      const baseProgress = 15;
       const progressPerStudent = (85 - baseProgress) / Math.max(chunks.length, 1);
-      const errors: string[] = [];
       const STUDENT_CONCURRENCY = 8;
       let doneCount = 0;
 
       const processChunk = async (chunk: typeof chunks[number]) => {
-        let stage = "init";
+        let readError: string | undefined;
+        let rows: Record<string, unknown>[] = [];
         const TARGET_MB = 3.6;
-        const callApi = async (imgs: string[], label: string): Promise<Record<string, unknown>> => {
-          const body = JSON.stringify({ images: imgs, questionSchema, grade, studentName: chunk.name });
+        const callApi = async (imgs: string[]): Promise<Record<string, unknown>> => {
+          const body = JSON.stringify({ images: imgs, questionSchema, grade, studentName: chunk.name, markingMode });
           let lastErr: unknown = null;
           for (let attempt = 1; attempt <= 2; attempt++) {
             try {
@@ -181,7 +619,9 @@ export default function MathAnalyzer() {
                 throw new Error(`Server returned non-JSON (HTTP ${resp.status}): ${txt.slice(0, 160)}`);
               }
               const data = await resp.json();
-              if (!resp.ok) throw new Error((data.error as string) || `HTTP ${resp.status}`);
+              if (!resp.ok || data.parse_error || !Array.isArray(data.question_results)) {
+                throw new Error((data.error as string) || "AI 批改結果不完整，請重試。");
+              }
               return data as Record<string, unknown>;
             } catch (e) {
               lastErr = e;
@@ -192,98 +632,53 @@ export default function MathAnalyzer() {
         };
 
         try {
-          stage = "render";
           updateStudentProgress(chunk.index, { status: "rendering", detail: "正在轉成圖片", pageDone: 0 });
           let chunkImages = await renderPdfPagesToImages(studentDoc!, chunk.startPage, chunk.endPage, renderMode, (done, total) => {
             updateStudentProgress(chunk.index, { pageDone: done, pageTotal: total, detail: `已轉 ${done}/${total} 頁` });
           });
 
-          stage = "shrink";
-          if (approxBase64Mb(chunkImages) > TARGET_MB) {
-            updateStudentProgress(chunk.index, { detail: `壓縮圖片中（${approxBase64Mb(chunkImages).toFixed(1)}MB）` });
-            chunkImages = await shrinkImagesToFit(chunkImages, TARGET_MB);
+          if (chunkImages.some(image => approxBase64Mb([image]) > TARGET_MB)) {
+            updateStudentProgress(chunk.index, { detail: "正在壓縮過大的頁面圖片" });
+            const resized: string[] = [];
+            for (const image of chunkImages) {
+              const [pageImage] = await shrinkImagesToFit([image], TARGET_MB);
+              resized.push(pageImage);
+            }
+            chunkImages = resized;
           }
 
-          stage = "split";
           const subBatches = splitImagesByBudget(chunkImages, TARGET_MB);
 
-          stage = "fetch";
-          updateStudentProgress(chunk.index, { status: "analyzing", detail: subBatches.length > 1 ? `AI 並行批改（${subBatches.length} 段）` : "AI 正在批改" });
-
-          const subResults = await Promise.all(subBatches.map((b, i) => callApi(b, `seg${i + 1}/${subBatches.length}`)));
-          // Reflect the model the server actually used (avoids a hardcoded label).
-          const reportedModel = subResults.find(r => typeof r._model === "string")?._model;
-          if (reportedModel) setModelName(String(reportedModel));
-
-          stage = "merge";
-          // Merge question_results across sub-batches; dedupe by question_ref.
-          const seen: Record<string, Record<string, unknown>> = {};
-          let repaired = false; let parseErr = false;
-          let firstError: string | undefined;
-          for (const r of subResults) {
-            if (r._repaired) repaired = true;
-            if (r.parse_error) { parseErr = true; firstError = firstError || (r.error as string) || (r.raw_response as string)?.slice(0, 120); continue; }
-            const qr = (r.question_results as Record<string, unknown>[]) || [];
-            for (const q of qr) seen[String(q.question_ref || Math.random())] = q;
-          }
-          if (!Object.keys(seen).length && parseErr) {
-            throw new Error(`AI 回傳未能解析：${firstError || "未知"}`);
-          }
-          // Fill any answer-key question the AI missed as 未作答 so every student
-          // is scored out of the same total (consistent denominator across class).
-          for (const sq of questionSchema) {
-            const ref = String(sq.question_ref || "").trim();
-            if (!ref || seen[ref]) continue;
-            const rawMarks = Number(sq.marks);
-            const possible = Number.isFinite(rawMarks) && rawMarks > 0 ? rawMarks : 1;
-            seen[ref] = {
-              question_ref: ref,
-              topic: sq.topic || "",
-              strand: sq.strand || "",
-              marks_possible: possible,
-              marks_awarded: 0,
-              is_correct: false,
-              student_answer: "",
-              correct_answer: sq.correct_answer || "",
-              error_type: "未作答",
-              error_description: "學生沒有作答（或 AI 未能在試卷找到此題）",
-            };
-          }
-          const merged = Object.values(seen);
-          // Recompute totals authoritatively from the merged per-question marks.
-          const totalPossible = Math.round(merged.reduce((s, q) => s + (Number(q.marks_possible) || 1), 0) * 10) / 10;
-          const totalAwarded = Math.round(merged.reduce((s, q) => s + (Number(q.marks_awarded) || 0), 0) * 10) / 10;
-          const pct = totalPossible ? Math.round(1000 * totalAwarded / totalPossible) / 10 : 0;
-          const level = performanceLevel(pct);
-
-          const finalResult: StudentResult = {
-            student_name: chunk.name,
-            student_index: chunk.index,
-            total_marks_awarded: totalAwarded,
-            total_marks_possible: totalPossible,
-            percentage: pct,
-            performance_level: level,
-            question_results: merged as unknown as StudentResult["question_results"],
-          };
-          allResults.push(finalResult);
           updateStudentProgress(chunk.index, {
-            status: "done",
-            detail: `完成 ${pct}%${subBatches.length > 1 ? `（${subBatches.length} 段合併）` : ""}${repaired ? "（已修復截斷 JSON）" : ""}`,
+            status: "analyzing",
+            detail: subBatches.length > 1 ? `AI 並行批改（${subBatches.length} 段）` : "AI 正在批改",
           });
-        } catch (e: unknown) {
-          const msg = e instanceof Error ? e.message : String(e);
-          const labeled = `[${stage}] ${msg}`;
-          errors.push(`${chunk.name}：${labeled}`);
-          allResults.push({ student_name: chunk.name, student_index: chunk.index, parse_error: true, error: labeled } as StudentResult);
-          updateStudentProgress(chunk.index, { status: "error", detail: labeled });
+
+          const batches = await Promise.allSettled(subBatches.map(callApi));
+          const subResults = batches.flatMap(batch => batch.status === "fulfilled" ? [batch.value] : []);
+          const failed = batches.find(batch => batch.status === "rejected");
+          if (failed) readError = failed.reason instanceof Error ? failed.reason.message : "AI 批改未完成。";
+          const partialError = subResults.find(result => typeof result._batch_error === "string")?._batch_error;
+          if (!readError && typeof partialError === "string") readError = partialError;
+          const reportedModels = [...new Set(subResults.flatMap(result =>
+            typeof result._model === "string" ? result._model.split(" / ") : [],
+          ))];
+          if (reportedModels.length) setModelName(reportedModels.join(" / "));
+          rows = subResults.flatMap(result => result.question_results as Record<string, unknown>[]);
+        } catch (error) {
+          readError = error instanceof Error ? error.message : "未能讀取試卷。";
         } finally {
+          const { confirmed, pending } = partitionQuestionResults(questionSchema, rows);
+          papers.push({ ...chunk, confirmed, pending, teacherMarks: new Map(), readError });
+          updateStudentProgress(chunk.index, pending.length
+            ? { status: "review", detail: `${pending.length} 題待覆核` }
+            : { status: "done", detail: "AI 批改完成" });
           doneCount++;
           setProgress(Math.min(99, Math.round(baseProgress + doneCount * progressPerStudent)));
-          setStatusMsg(`🤖 已完成 ${doneCount}/${chunks.length} 位學生（並發 ${STUDENT_CONCURRENCY} 路）`);
+          setStatusMsg(`🤖 ${cleanClassName}：已完成 ${doneCount}/${chunks.length} 位學生（並發 ${STUDENT_CONCURRENCY} 路）`);
         }
       };
 
-      // Concurrency-limited pipeline
       const queue = [...chunks];
       const workers: Promise<void>[] = [];
       for (let w = 0; w < Math.min(STUDENT_CONCURRENCY, queue.length); w++) {
@@ -296,51 +691,52 @@ export default function MathAnalyzer() {
         })());
       }
       await Promise.all(workers);
-      // Restore order by student_index
-      allResults.sort((a, b) => (a.student_index || 0) - (b.student_index || 0));
-
-      // Step 5: Aggregate
-      setStatusMsg("📊 正在計算全班統計數據…");
-      const expectedQs = questionSchema.length ? questionSchema.map(q => q.question_ref) : undefined;
-      const aggregated = aggregateStudentResults(allResults, expectedQs);
-
-      // Step 6: AI insights
-      setStatusMsg("🧠 AI 正在生成教學診斷建議…");
-      try {
-        const insResp = await fetch("/api/generate-insights", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ aggregated, grade }),
-        });
-        const insData = await insResp.json();
-        if (insData && typeof insData._model === "string") setTextModelName(insData._model);
-        setInsights(insData as ClassInsights);
-      } catch {}
-
-      setProgress(100);
-      const ok = allResults.filter(r => !r.parse_error).length;
-      setStatusMsg(`✅ 完成！成功批改 ${ok} / ${chunks.length} 份試卷`);
-      setAgg(aggregated);
-      setErrorLog(errors);
+      papers.sort((a, b) => a.index - b.index);
+      const validExcluded = new Set(initialExcluded.filter(ref => questionSchema.some(q => q.question_ref === ref)));
+      const run: GradingRun = {
+        grade,
+        className: cleanClassName,
+        classLabel: assessmentLabel,
+        studentPdf,
+        answerKeyFile,
+        answerKey: questionSchema,
+        papers,
+        excluded: validExcluded,
+      };
+      if (papers.some(paper => pendingReview(paper, validExcluded).length)) {
+        setProgress(100);
+        setStatusMsg(`${cleanClassName} AI 批改完成，等待老師覆核。`);
+        setReviewRun(run);
+      } else {
+        await finishReport(run);
+      }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       setStatusMsg(`❌ 分析時發生錯誤：${msg}`);
     } finally {
       if (studentDoc) void studentDoc.destroy();
       setAnalyzing(false);
+      runLock.current = false;
     }
   }
 
   /* ───────────── PRACTICE QUESTIONS ───────────── */
-  async function generatePractice(studentName: string, weakQs: Record<string, unknown>[], genType: string, allQs?: Record<string, unknown>[]) {
-    setPracticeLoading(studentName);
+  async function generatePractice(
+    studentKey: string,
+    studentName: string,
+    weakQs: Record<string, unknown>[],
+    genType: string,
+    allQs?: Record<string, unknown>[],
+  ) {
+    if (!activeAgg) return;
+    setPracticeLoading(studentKey);
     try {
       const resp = await fetch("/api/generate-practice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           studentName,
-          grade,
+          grade: reportGrade,
           weakQuestions: genType === "weakness" ? weakQs : undefined,
           allQuestions: genType === "consolidation" ? allQs : undefined,
           numQuestions: practiceNumQ,
@@ -350,20 +746,26 @@ export default function MathAnalyzer() {
       });
       const data = await resp.json();
       data._gen_type = genType;
-      setPracticeResults(prev => ({ ...prev, [studentName]: data as PracticeResult }));
+      setPracticeResults(prev => ({ ...prev, [studentKey]: data as PracticeResult }));
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      setPracticeResults(prev => ({ ...prev, [studentName]: { student_name: studentName, parse_error: true, error: msg } as unknown as PracticeResult }));
+      setPracticeResults(prev => ({
+        ...prev,
+        [studentKey]: { student_name: studentName, parse_error: true, error: msg } as unknown as PracticeResult,
+      }));
     }
     setPracticeLoading(null);
   }
 
   async function generateAllPractice() {
-    if (!agg) return;
-    const targets = agg.student_results
+    if (!activeAgg) return;
+    const targets = activeAgg.student_results
       .filter(s => !s.parse_error)
-      .map(s => ({ s, wrong: (s.question_results || []).filter(q => !q.is_correct) }))
-      .filter(({ s, wrong }) => wrong.length > 0 && !(practiceResults[s.student_name] && !practiceResults[s.student_name].parse_error && (practiceResults[s.student_name].practice_questions?.length || 0) > 0));
+      .map(s => ({ s, key: studentPracticeKey(s), wrong: (s.question_results || []).filter(q => !q.is_correct) }))
+      .filter(({ key, wrong }) =>
+        wrong.length > 0 &&
+        !(practiceResults[key] && !practiceResults[key].parse_error && (practiceResults[key].practice_questions?.length || 0) > 0),
+      );
     if (!targets.length) {
       alert("沒有需要生成的學生（已全部生成或無弱點）。");
       return;
@@ -376,14 +778,14 @@ export default function MathAnalyzer() {
     const workers = Array.from({ length: Math.min(PRACTICE_CONCURRENCY, targets.length) }, async () => {
       while (next < targets.length) {
         const idx = next++;
-        const { s, wrong } = targets[idx];
+        const { s, key, wrong } = targets[idx];
         try {
           const resp = await fetch("/api/generate-practice", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               studentName: s.student_name,
-              grade,
+              grade: reportGrade,
               weakQuestions: wrong as unknown as Record<string, unknown>[],
               numQuestions: practiceNumQ,
               difficulty: practiceDiff,
@@ -392,10 +794,13 @@ export default function MathAnalyzer() {
           });
           const data = await resp.json();
           data._gen_type = "weakness";
-          setPracticeResults(prev => ({ ...prev, [s.student_name]: data as PracticeResult }));
+          setPracticeResults(prev => ({ ...prev, [key]: data as PracticeResult }));
         } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : String(e);
-          setPracticeResults(prev => ({ ...prev, [s.student_name]: { student_name: s.student_name, parse_error: true, error: msg } as unknown as PracticeResult }));
+          setPracticeResults(prev => ({
+            ...prev,
+            [key]: { student_name: s.student_name, parse_error: true, error: msg } as unknown as PracticeResult,
+          }));
         } finally {
           done++;
           setBatchPracticeProgress({ done, total: targets.length });
@@ -406,6 +811,14 @@ export default function MathAnalyzer() {
     setBatchPracticeRunning(false);
   }
 
+  const scopeText = isGradeView ? "全級" : "全班";
+  const scopeDisplayName = isGradeView
+    ? `全級（${gradeSummary?.classNames.join("、") || ""}）`
+    : effectiveScope;
+  const exportLabel = isGradeView
+    ? `${reportAssessmentLabel ? `${reportAssessmentLabel}_` : ""}全級`
+    : `${reportAssessmentLabel ? `${reportAssessmentLabel}_` : ""}${effectiveScope}`;
+
   /* ───────────── RENDER ───────────── */
   return (
     <div>
@@ -414,73 +827,270 @@ export default function MathAnalyzer() {
         <img src="/logo.png" alt="校徽" />
         <div>
           <h1>📊 中華基督教會基慈小學 · 數學學生表現分析系統</h1>
-          <p>上傳全班學生試卷 PDF · AI 逐份批改 · 自動生成全班弱點診斷報告 · 基於香港小學數學課程綱要</p>
-          <p style={{ fontSize: "0.78rem", marginTop: 4, opacity: 0.75 }}>🤖 AI 模型（阿里雲 Qwen）：視覺批改 <strong>{modelName}</strong> · 文字分析 <strong>{textModelName}</strong></p>
+          <p>支援分班逐班批改、JSON 多班合併、班別比較與全級弱點診斷 · 基於香港小學數學課程綱要</p>
+          <p style={{ fontSize: "0.78rem", marginTop: 4, opacity: 0.75 }}>
+            🤖 AI 模型（阿里雲 Qwen）：視覺批改 <strong>{modelName}</strong> · 文字分析 <strong>{textModelName}</strong>
+          </p>
         </div>
       </div>
 
       <div className="container">
-        {/* Upload Section */}
+        {/* Step 1 & 2: Upload & Class Input */}
         <div className="card" style={{ marginTop: 16 }}>
-          <h2 style={{ marginBottom: 12 }}>📁 上傳全班試卷</h2>
+          <h2 style={{ marginBottom: 12 }}>📁 分班上傳試卷與共用答案鍵</h2>
           <div className="two-col">
             <div>
-              <h3 style={{ marginBottom: 8 }}>📄 全班試卷 PDF（必填）</h3>
-              <div className={`upload-zone ${studentPdf ? "has-file" : ""}`} onClick={() => studentPdfRef.current?.click()}>
-                <input ref={studentPdfRef} type="file" accept=".pdf" onChange={e => { if (e.target.files?.[0]) handleStudentPdf(e.target.files[0]); }} />
-                {studentPdf ? `✅ ${studentPdf.name}` : "點擊選擇或拖放全班試卷 PDF"}
-              </div>
-            </div>
-            <div>
-              <h3 style={{ marginBottom: 8 }}>📋 答案鍵（必填）</h3>
+              <h3 style={{ marginBottom: 8 }}>📋 全級共用答案鍵（必填，同級只須分析一次）</h3>
               <div className={`upload-zone ${answerKeyFile ? "has-file" : ""}`} onClick={() => answerKeyRef.current?.click()}>
-                <input ref={answerKeyRef} type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e => { if (e.target.files?.[0]) setAnswerKeyFile(e.target.files[0]); }} />
-                {answerKeyFile ? `✅ ${answerKeyFile.name}` : "點擊選擇答案鍵（PDF/JPG/PNG）— 必填，用於準確快速批改"}
+                <input
+                  ref={answerKeyRef}
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  onChange={e => {
+                    if (e.target.files?.[0]) setAnswerKeyFile(e.target.files[0]);
+                  }}
+                />
+                {answerKeyFile ? `✅ ${answerKeyFile.name}` : "點擊選擇答案鍵（Word 匯出 PDF、掃描 PDF、JPG 或 PNG）"}
               </div>
+              {answerKeyCacheValid && cachedAnswerKey && (
+                <div className="key-cache-bar">
+                  <span>
+                    已解析共用答案鍵（<strong>{cachedAnswerKey.questionSchema.length}</strong> 題
+                    {cachedAnswerKey.excludedRefs.length ? `，其中 ${cachedAnswerKey.excludedRefs.length} 題不計分` : ""}），批改下一班將自動沿用。
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={analyzing}
+                    onClick={() => setCachedAnswerKey(null)}
+                  >
+                    重新分析答案鍵
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h3 style={{ marginBottom: 8 }}>📄 單班學生試卷 PDF（必填）</h3>
+              <div className={`upload-zone ${studentPdf ? "has-file" : ""}`} onClick={() => studentPdfRef.current?.click()}>
+                <input
+                  ref={studentPdfRef}
+                  type="file"
+                  accept=".pdf"
+                  onChange={e => {
+                    if (e.target.files?.[0]) void handleStudentPdf(e.target.files[0]);
+                  }}
+                />
+                {studentPdf ? `✅ ${studentPdf.name}` : "點擊選擇該班學生試卷 PDF"}
+              </div>
+              {totalPdfPages > 0 && (
+                <div className="info-box" style={{ marginTop: 8 }}>
+                  📄 共 <strong>{totalPdfPages}</strong> 頁 · 每人 <strong>{pagesPerStudent}</strong> 頁 · 估計 <strong>{estStudents}</strong> 位學生
+                </div>
+              )}
             </div>
           </div>
-
-          {totalPdfPages > 0 && (
-            <div className="info-box" style={{ marginTop: 12 }}>
-              📄 共 <strong>{totalPdfPages}</strong> 頁 · 每人 <strong>{pagesPerStudent}</strong> 頁 · 估計 <strong>{estStudents}</strong> 位學生
-            </div>
-          )}
         </div>
 
         {/* Config */}
         <div className="card">
-          <h2 style={{ marginBottom: 12 }}>⚙️ 試卷設定</h2>
+          <h2 style={{ marginBottom: 12 }}>⚙️ 年級與班別設定</h2>
           <div className="form-row">
             <div className="form-group">
               <label>年級</label>
-              <select value={grade} onChange={e => setGrade(e.target.value)}>
-                {["P1","P2","P3","P4","P5","P6"].map(g => <option key={g}>{g}</option>)}
+              <select value={grade} onChange={e => handleGradeChange(e.target.value)}>
+                {["P1", "P2", "P3", "P4", "P5", "P6"].map(g => <option key={g}>{g}</option>)}
               </select>
+            </div>
+            <div className="form-group">
+              <label>班別名稱（例如 {gradeNumber}信、{gradeNumber}望、{gradeNumber}A）</label>
+              <input
+                value={className}
+                onChange={e => setClassName(e.target.value)}
+                placeholder={`例：${gradeNumber}信`}
+              />
+              <div className="class-quick-picks">
+                {quickClassOptions.map(opt => (
+                  <button
+                    key={opt}
+                    type="button"
+                    className={`class-pick-btn ${className.trim() === opt ? "active" : ""}`}
+                    onClick={() => setClassName(opt)}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="form-group">
               <label>每位學生的試卷頁數</label>
               <input type="number" min={1} max={20} value={pagesPerStudent} onChange={e => setPagesPerStudent(parseInt(e.target.value) || 4)} />
             </div>
             <div className="form-group">
-              <label>備註（可選）</label>
-              <input value={classLabel} onChange={e => setClassLabel(e.target.value)} placeholder="例：2025-26 上學期" />
+              <label>評估名稱／備註（可選）</label>
+              <input value={assessmentLabel} onChange={e => setAssessmentLabel(e.target.value)} placeholder="例：2026-27 上學期測驗一" />
             </div>
           </div>
-          <div className="form-group full">
-            <label>🏷️ 學生姓名（可選，每行一個）</label>
-            <textarea rows={4} value={namesText} onChange={e => setNamesText(e.target.value)} placeholder={"陳大文\n李小明\n黃美玲\n（留空則自動命名為學生1、學生2…）"} />
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="marking-mode">試卷批改模式（紅筆識別）</label>
+              <select id="marking-mode" value={markingMode} onChange={e => setMarkingMode(e.target.value as MarkingMode)}>
+                <option value="teacher_marked">已由老師紅筆批改（優先識別紅筆 ✓ / ✗ / 部分分）</option>
+                <option value="ai_grade">未批改原卷（由 AI 按答案鍵自動批改）</option>
+              </select>
+              <small>
+                {markingMode === "teacher_marked"
+                  ? "建議彩色掃描：AI 會優先按老師紅筆剔、交叉及給分計分（忽略紅筆改正字樣），並同時讀取學生錯答作弱點診斷。"
+                  : "適用於尚未批改的空白原卷，由 AI 直接核對答案鍵評分。"}
+              </small>
+            </div>
+            <div className="form-group">
+              <label htmlFor="render-mode">掃描辨識畫質</label>
+              <select id="render-mode" value={renderMode} onChange={e => setRenderMode(e.target.value as RenderMode)}>
+                {Object.entries(PDF_RENDER_PRESETS).map(([mode, preset]) => <option key={mode} value={mode}>{preset.label}</option>)}
+              </select>
+              <small>{PDF_RENDER_PRESETS[renderMode].hint}</small>
+            </div>
+          </div>
+          <div className="form-group full" style={{ marginTop: 10 }}>
+            <label>🏷️ 該班學生姓名（可選，每行一個）</label>
+            <textarea
+              rows={4}
+              value={namesText}
+              onChange={e => setNamesText(e.target.value)}
+              placeholder={"陳大文\n李小明\n黃美玲\n（留空則自動命名為學生1、學生2…）"}
+            />
           </div>
         </div>
 
         {/* Analyze Button */}
-        <div style={{ textAlign: "center", margin: "16px 0" }}>
-          <button className="btn btn-primary" style={{ fontSize: "1.1rem", padding: "14px 40px" }} disabled={!studentPdf || !answerKeyFile || analyzing} onClick={runAnalysis}>
-            {analyzing ? "⏳ 分析中…" : "🔍 開始批改全班試卷"}
+        <div style={{ textAlign: "center", margin: "16px 0", display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+          <button
+            className="btn btn-primary"
+            style={{ fontSize: "1.05rem", padding: "13px 34px" }}
+            disabled={!studentPdf || !answerKeyFile || analyzing || publishingReport}
+            onClick={runAnalysis}
+          >
+            {analyzing
+              ? `⏳ 正在批改 ${className.trim() || "班級"}…`
+              : reviewRun
+                ? `重新批改 ${className.trim() || "本班"}`
+                : `🔍 開始批改並加入「${className.trim() || `${gradeNumber}班`}」`}
           </button>
+          {classBatches.length > 0 && !analyzing && !reviewRun && (
+            <button type="button" className="btn btn-secondary" onClick={prepareNextClass}>
+              準備輸入下一班
+            </button>
+          )}
         </div>
 
+        {/* Multi-Class Batch Manager & JSON Merge Bar */}
+        <div className="card">
+          <div className="batch-header">
+            <div>
+              <h2>🏫 已收錄班別與全級合併（目前 {classBatches.length} 班）</h2>
+              <p style={{ fontSize: "0.84rem", color: "var(--fg2)", marginTop: 2 }}>
+                可逐班批改加入，或由各班老師各自匯出 JSON 後，於此一次選取多個 .json 檔自動合併成全級數據。
+              </p>
+            </div>
+            <div className="batch-actions">
+              <input
+                ref={jsonImportRef}
+                type="file"
+                accept=".json,application/json"
+                multiple
+                style={{ display: "none" }}
+                onChange={handleJsonImport}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={analyzing || publishingReport}
+                onClick={() => jsonImportRef.current?.click()}
+              >
+                📂 匯入班級／全級 JSON（支援多檔合併）
+              </button>
+              {classBatches.length > 0 && (
+                <>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={exportAllClassesJson}>
+                    💾 匯出{classBatches.length >= 2 ? "全級合併" : "班級"} JSON
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={clearAllBatches}>
+                    清空全部
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {importNotice && (
+            <div className={importNotice.type === "error" ? "error-box" : "success-box"}>
+              {importNotice.text}
+            </div>
+          )}
+
+          {classBatches.length > 0 && gradeSummary ? (
+            <div className="batch-grid">
+              {classBatches.map(batch => {
+                const agg = gradeSummary.byClass[batch.className];
+                const isSelected = !isGradeView && effectiveScope === batch.className;
+                return (
+                  <div key={batch.className} className={`batch-card ${isSelected ? "is-active" : ""}`}>
+                    <div className="batch-card-top">
+                      <span className="batch-card-name">{batch.className}</span>
+                      <span className="batch-card-avg">平均 {agg?.class_average ?? 0}%</span>
+                    </div>
+                    <div className="batch-card-meta">
+                      {batch.grade} · {agg?.valid_students ?? 0} 位有效學生 · 弱題 {agg?.weak_questions.length ?? 0} 題
+                    </div>
+                    <div className="batch-card-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setActiveScope(batch.className)}
+                      >
+                        查看
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => exportSingleClassJson(batch)}
+                      >
+                        匯出 JSON
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => removeClassBatch(batch.className)}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p style={{ fontSize: "0.86rem", color: "var(--fg2)" }}>
+              尚未收錄任何班級。請先批改第一個班別，或直接匯入已儲存的 .json 班級數據檔。
+            </p>
+          )}
+        </div>
+
+        {/* Teacher Review */}
+        {reviewRun && (
+          <TeacherReview
+            run={reviewRun}
+            busy={publishingReport}
+            error={reviewError}
+            onMark={saveTeacherMark}
+            onToggleExcluded={toggleExcluded}
+            onFinish={publishReviewedReport}
+          />
+        )}
+
         {/* Progress */}
-        {(analyzing || progress > 0) && (
+        {!reviewRun && (analyzing || progress > 0) && (
           <div className="card">
             <div className="progress-bar"><div className="fill" style={{ width: `${progress}%` }} /></div>
             <div className="progress-head">
@@ -500,43 +1110,124 @@ export default function MathAnalyzer() {
                       <span>{item.detail}</span>
                     </div>
                     {item.pageTotal ? (
-                      <div className="mini-progress"><div style={{ width: `${Math.round(((item.pageDone || 0) / item.pageTotal) * 100)}%` }} /></div>
+                      <div className="mini-progress">
+                        <div style={{ width: `${Math.round(((item.pageDone || 0) / item.pageTotal) * 100)}%` }} />
+                      </div>
                     ) : null}
                   </div>
                 ))}
               </div>
             )}
-            {errorLog.length > 0 && <div className="warn-box">{errorLog.map((e, i) => <div key={i}>⚠️ {e}</div>)}</div>}
           </div>
         )}
 
         {/* ───── RESULTS ───── */}
-        {agg && !agg.error && (
+        {activeAgg && gradeSummary && !activeAgg.error && (
           <>
-            <h2 style={{ margin: "20px 0 12px" }}>📊 {grade}{classLabel ? `（${classLabel}）` : ""} 全班數學表現分析報告</h2>
-            <div className="tabs">
-              {TABS.map((t, i) => <div key={i} className={`tab ${activeTab === i ? "active" : ""}`} onClick={() => setActiveTab(i)}>{t}</div>)}
+            {/* Scope Switcher */}
+            <div className="scope-switcher" role="region" aria-label="切換全級或單班視圖">
+              <span className="scope-label">分析視角：</span>
+              {hasMultipleClasses && (
+                <button
+                  type="button"
+                  className={`scope-btn ${isGradeView ? "active" : ""}`}
+                  onClick={() => setActiveScope("ALL")}
+                >
+                  全級總覽（{classBatches.length} 班 · {gradeSummary.gradeAgg.total_students} 人 · {gradeSummary.gradeAgg.class_average}%）
+                </button>
+              )}
+              {gradeSummary.classNames.map(cls => {
+                const cAgg = gradeSummary.byClass[cls];
+                const selected = !isGradeView && effectiveScope === cls;
+                return (
+                  <button
+                    key={cls}
+                    type="button"
+                    className={`scope-btn ${selected ? "active" : ""}`}
+                    onClick={() => setActiveScope(cls)}
+                  >
+                    {cls}（{cAgg.total_students} 人 · {cAgg.class_average}%）
+                  </button>
+                );
+              })}
+              {!hasMultipleClasses && (
+                <span style={{ fontSize: "0.8rem", color: "var(--fg2)", marginLeft: "auto" }}>
+                  再加入 1 個班別即可解鎖「全級總覽」及「班別比較」
+                </span>
+              )}
             </div>
 
-            {/* Tab 0: Overview */}
-            {activeTab === 0 && <TabOverview agg={agg} insights={insights} />}
-            {/* Tab 1: Ranking */}
-            {activeTab === 1 && <TabRanking agg={agg} />}
-            {/* Tab 2: Auto-marking */}
-            {activeTab === 2 && <TabAutoMarking agg={agg} />}
-            {/* Tab 3: Per-question */}
-            {activeTab === 3 && <TabQuestionStats agg={agg} />}
-            {/* Tab 4: Heatmap */}
-            {activeTab === 4 && <TabHeatmap agg={agg} />}
-            {/* Tab 5: Weak diagnosis */}
-            {activeTab === 5 && <TabWeakDiagnosis agg={agg} insights={insights} />}
-            {/* Tab 6: Teaching */}
-            {activeTab === 6 && <TabTeaching insights={insights} />}
-            {/* Tab 7: Practice */}
-            {activeTab === 7 && (
+            <h2 style={{ margin: "12px 0 12px" }}>
+              📊 {reportGrade} · {scopeDisplayName}
+              {reportAssessmentLabel ? `（${reportAssessmentLabel}）` : ""} 數學表現分析報告
+            </h2>
+
+            <div className="tabs">
+              {tabs.map(t => (
+                <div
+                  key={t.id}
+                  className={`tab ${currentTab === t.id ? "active" : ""}`}
+                  onClick={() => setActiveTab(t.id)}
+                >
+                  {t.label}
+                </div>
+              ))}
+            </div>
+
+            {currentTab === "overview" && (
+              <TabOverview
+                agg={activeAgg}
+                insights={activeInsights}
+                scopeText={scopeText}
+                onGenerateInsights={generateInsightsForActiveScope}
+                generatingInsights={generatingInsights}
+              />
+            )}
+            {currentTab === "compare" && isGradeView && (
+              <TabClassCompare
+                comparison={gradeSummary.comparison}
+                gradeAgg={gradeSummary.gradeAgg}
+                onSelectClass={cls => {
+                  setActiveScope(cls);
+                  setActiveTab("overview");
+                }}
+              />
+            )}
+            {currentTab === "ranking" && (
+              <TabRanking agg={activeAgg} scopeText={scopeText} showClass={isGradeView} />
+            )}
+            {currentTab === "automark" && (
+              <TabAutoMarking agg={activeAgg} scopeText={scopeText} showClass={isGradeView} />
+            )}
+            {currentTab === "qstats" && (
+              <TabQuestionStats agg={activeAgg} scopeText={scopeText} />
+            )}
+            {currentTab === "heatmap" && (
+              <TabHeatmap agg={activeAgg} scopeText={scopeText} showClass={isGradeView} />
+            )}
+            {currentTab === "weak" && (
+              <TabWeakDiagnosis
+                agg={activeAgg}
+                insights={activeInsights}
+                scopeText={scopeText}
+                onGenerateInsights={generateInsightsForActiveScope}
+                generatingInsights={generatingInsights}
+              />
+            )}
+            {currentTab === "teaching" && (
+              <TabTeaching
+                insights={activeInsights}
+                scopeText={scopeText}
+                onGenerateInsights={generateInsightsForActiveScope}
+                generatingInsights={generatingInsights}
+              />
+            )}
+            {currentTab === "practice" && (
               <TabPractice
-                agg={agg}
-                grade={grade}
+                agg={activeAgg}
+                grade={reportGrade}
+                scopeLabel={isGradeView ? "全級" : effectiveScope}
+                showClass={isGradeView}
                 practiceNumQ={practiceNumQ}
                 setPracticeNumQ={setPracticeNumQ}
                 practiceDiff={practiceDiff}
@@ -549,12 +1240,50 @@ export default function MathAnalyzer() {
                 batchPracticeProgress={batchPracticeProgress}
               />
             )}
-            {/* Tab 8: Export */}
-            {activeTab === 8 && (
+            {currentTab === "export" && (
               <div className="card">
-                <h3>📥 匯出分析報告</h3>
-                <p style={{ margin: "10px 0", fontSize: "0.9rem", color: "var(--fg2)" }}>下載完整 HTML 分析報告，可供老師離線閱讀或直接列印。</p>
-                <button className="btn btn-primary" onClick={() => downloadHtmlFile(`數學分析報告_${grade}_${classLabel || "全班"}_${formatChineseDate()}.html`, buildClassReportHtml(agg, insights, grade, classLabel))}>📄 下載 HTML 分析報告</button>
+                <h3>📥 匯出分析報告與數據檔</h3>
+                <p style={{ margin: "10px 0", fontSize: "0.9rem", color: "var(--fg2)" }}>
+                  可下載完整 HTML 分析報告供離線閱讀或列印（全級報告會自動附帶跨班比較表）；亦可匯出 JSON 數據檔，方便日後繼續合併其他班別。
+                </p>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() =>
+                      downloadHtmlFile(
+                        `數學分析報告_${reportGrade}_${exportLabel}_${formatChineseDate()}.html`,
+                        buildClassReportHtml(
+                          activeAgg,
+                          activeInsights,
+                          reportGrade,
+                          isGradeView ? `${scopeDisplayName}${reportAssessmentLabel ? ` · ${reportAssessmentLabel}` : ""}` : `${effectiveScope}${reportAssessmentLabel ? ` · ${reportAssessmentLabel}` : ""}`,
+                          {
+                            isGradeView,
+                            comparison: isGradeView ? gradeSummary.comparison : null,
+                          },
+                        ),
+                      )
+                    }
+                  >
+                    📄 下載「{isGradeView ? "全級（含跨班比較）" : effectiveScope}」HTML 報告
+                  </button>
+                  {activeBatch && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => exportSingleClassJson(activeBatch)}
+                    >
+                      💾 匯出「{activeBatch.className}」班級數據 (.json)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={exportAllClassesJson}
+                  >
+                    💾 匯出全部已收錄班級數據 (.json)
+                  </button>
+                </div>
               </div>
             )}
           </>
@@ -563,4 +1292,3 @@ export default function MathAnalyzer() {
     </div>
   );
 }
-

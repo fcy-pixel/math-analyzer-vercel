@@ -10,7 +10,7 @@ let pdfjsLib: typeof import("pdfjs-dist") | null = null;
 const PDF_RENDER_CONCURRENCY = 4;
 
 export type RenderMode = "fast" | "balanced" | "accurate";
-export type StudentProgressStatus = "waiting" | "rendering" | "analyzing" | "done" | "error";
+export type StudentProgressStatus = "waiting" | "rendering" | "analyzing" | "done" | "review";
 export type StudentProgressItem = {
   index: number;
   name: string;
@@ -24,8 +24,8 @@ export type StudentProgressItem = {
 
 export const PDF_RENDER_PRESETS: Record<RenderMode, { label: string; scale: number; maxWidth: number; quality: number; hint: string }> = {
   fast: { label: "快速", scale: 1.15, maxWidth: 1200, quality: 0.66, hint: "最快，適合字體清楚的掃描檔" },
-  balanced: { label: "標準", scale: 1.4, maxWidth: 1500, quality: 0.72, hint: "速度與辨識率較平均，建議預設使用" },
-  accurate: { label: "高清", scale: 1.7, maxWidth: 1900, quality: 0.82, hint: "較慢，但手寫或細字會較清晰" },
+  balanced: { label: "標準", scale: 1.65, maxWidth: 1500, quality: 0.76, hint: "適合印刷清晰的試卷" },
+  accurate: { label: "高清", scale: 2.6, maxWidth: 1900, quality: 0.88, hint: "適合手寫答案同細字" },
 };
 
 export const STUDENT_STATUS_LABELS: Record<StudentProgressStatus, string> = {
@@ -33,7 +33,7 @@ export const STUDENT_STATUS_LABELS: Record<StudentProgressStatus, string> = {
   rendering: "轉圖片",
   analyzing: "AI批改",
   done: "完成",
-  error: "有錯誤",
+  review: "待覆核",
 };
 
 async function loadPdfjs() {
@@ -203,15 +203,28 @@ export async function renderPdfPagesToImages(
   return images;
 }
 
-export async function pdfToImages(
+export async function prepareAnswerKeyPdf(
   file: File,
   mode: RenderMode,
   onPageDone?: (done: number, total: number) => void,
   onLoadProgress?: (message: string, percent?: number) => void,
-): Promise<string[]> {
+) {
   const doc = await loadPdfDocument(file, onLoadProgress);
   try {
-    return await renderPdfPagesToImages(doc, 1, doc.numPages, mode, onPageDone);
+    const images = await renderPdfPagesToImages(doc, 1, doc.numPages, mode, onPageDone);
+    const pageTexts: string[] = [];
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
+      try {
+        const page = await doc.getPage(pageNumber);
+        const { items } = await page.getTextContent();
+        const text = items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "").join("");
+        pageTexts.push(text.trim().slice(0, 8000));
+      } catch {
+        // An unreadable text layer can still be analyzed from the rendered page.
+        pageTexts.push("");
+      }
+    }
+    return { images, pageTexts };
   } finally {
     void doc.destroy();
   }

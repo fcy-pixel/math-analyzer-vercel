@@ -47,6 +47,7 @@ export function aggregateStudentResults(
       const d = qData[ref];
       if (!d.topic && q.topic) d.topic = q.topic;
       if (!d.strand && q.strand) d.strand = q.strand;
+      if (!d.marks_awarded.length && Number.isFinite(q.marks_possible) && q.marks_possible > 0) d.marks_possible = q.marks_possible;
       if (q.is_correct) d.correct++;
       if (q.marks_awarded != null) d.marks_awarded.push(Number(q.marks_awarded) || 0);
       if (q.error_description && q.error_description !== "null") d.errors.push(String(q.error_description));
@@ -88,12 +89,13 @@ export function aggregateStudentResults(
   weakQs.forEach((q, i) => { q.rank = i + 1; });
 
   // Student ranking
-  const ranking = allResults.map(s => ({
+  const ranking = valid.map(s => ({
     student_name: s.student_name || "",
-    percentage: s.parse_error ? 0 : (s.percentage ?? 0),
-    total_marks_awarded: s.parse_error ? "—" : (s.total_marks_awarded ?? 0),
-    total_marks_possible: s.parse_error ? "—" : (s.total_marks_possible ?? 0),
-    performance_level: s.parse_error ? "分析失敗" : (s.performance_level || ""),
+    class_name: s.class_name,
+    percentage: s.percentage ?? 0,
+    total_marks_awarded: s.total_marks_awarded ?? 0,
+    total_marks_possible: s.total_marks_possible ?? 0,
+    performance_level: s.performance_level || "",
     rank: 0,
   })).sort((a, b) => (b.percentage as number) - (a.percentage as number));
   ranking.forEach((s, i) => { s.rank = i + 1; });

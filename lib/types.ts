@@ -1,5 +1,8 @@
 /* Shared TypeScript types for Math Analyzer */
 
+export type MarkingMode = "teacher_marked" | "ai_grade";
+export type TeacherPenMark = "tick" | "cross" | "partial" | "none";
+
 export interface QuestionResult {
   question_ref: string;
   topic: string;
@@ -7,6 +10,7 @@ export interface QuestionResult {
   marks_possible: number;
   marks_awarded: number;
   is_correct: boolean;
+  teacher_mark?: TeacherPenMark;
   student_answer: string;
   correct_answer: string;
   error_type: string | null;
@@ -16,6 +20,7 @@ export interface QuestionResult {
 export interface StudentResult {
   student_name: string;
   student_index: number;
+  class_name?: string;
   total_marks_awarded: number;
   total_marks_possible: number;
   percentage: number;
@@ -56,12 +61,75 @@ export interface ClassAggregated {
   student_ranking: Array<{
     rank: number;
     student_name: string;
+    class_name?: string;
     percentage: number;
     total_marks_awarded: number | string;
     total_marks_possible: number | string;
     performance_level: string;
   }>;
   error?: string;
+}
+
+export interface ClassBatch {
+  className: string;
+  grade: string;
+  assessmentLabel: string;
+  expectedQuestions: string[];
+  studentResults: StudentResult[];
+  insights: ClassInsights | null;
+  updatedAt: string;
+}
+
+export interface AssessmentExportPayload {
+  format: "keitsz-math-analyzer";
+  version: 1;
+  exportedAt: string;
+  grade: string;
+  assessmentLabel: string;
+  answerKey?: AnswerKeyQuestion[];
+  excludedRefs?: string[];
+  classes: ClassBatch[];
+}
+
+export interface ClassComparisonMetric {
+  className: string;
+  totalStudents: number;
+  validStudents: number;
+  average: number;
+  excellentCount: number;
+  excellentRate: number;
+  goodOrAboveCount: number;
+  goodOrAboveRate: number;
+  passCount: number;
+  passRate: number;
+  needAttentionCount: number;
+  needAttentionRate: number;
+  weakQuestionCount: number;
+  distribution: Record<string, number>;
+}
+
+export interface StrandComparisonRow {
+  strand: string;
+  gradeRate: number;
+  byClass: Record<string, number | null>;
+}
+
+export interface QuestionComparisonRow {
+  question_ref: string;
+  topic: string;
+  strand: string;
+  gradeRate: number;
+  byClass: Record<string, number | null>;
+  spread: number;
+  isCommonWeak: boolean;
+  isClassGap: boolean;
+}
+
+export interface GradeComparison {
+  classNames: string[];
+  classMetrics: ClassComparisonMetric[];
+  strandRows: StrandComparisonRow[];
+  questionRows: QuestionComparisonRow[];
 }
 
 export interface ClassInsights {
