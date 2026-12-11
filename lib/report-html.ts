@@ -152,7 +152,7 @@ export function buildClassReportHtml(
 
   const comparisonHtml = comparison && comparison.classMetrics.length > 1 ? `
     <section id="sec-compare" class="section">
-      <h2><span class="sec-icon">🏫</span>跨班表現比較（共 ${comparison.classNames.length} 班）</h2>
+      <h2>跨班表現比較（共 ${comparison.classNames.length} 班）</h2>
       <h3>各班核心指標對照</h3>
       <div style="overflow-x:auto;">
         <table>
@@ -272,7 +272,7 @@ export function buildClassReportHtml(
   const rankingRows = (agg.student_ranking || []).map(r => {
     const pctNum = typeof r.percentage === "number" ? r.percentage : parseFloat(String(r.percentage)) || 0;
     const lv = levelClass(pctNum);
-    const medal = r.rank === 1 ? "🥇" : r.rank === 2 ? "🥈" : r.rank === 3 ? "🥉" : `${r.rank}`;
+    const medal = `${r.rank}`;
     return `
       <tr class="lv-${lv}">
         <td class="rank-cell">${medal}</td>
@@ -339,10 +339,10 @@ export function buildClassReportHtml(
 
   const insightsHtml = insights && !insights.parse_error ? `
     <section id="sec-ai" class="section">
-      <h2><span class="sec-icon">🧠</span>AI 弱點深度分析</h2>
+      <h2>AI 弱點深度分析</h2>
       ${insights.overall_diagnosis ? `<div class="info-box"><strong>診斷摘要：</strong>${escapeHtml(insights.overall_diagnosis)}</div>` : ""}
       ${(insights.weak_strand_analysis || []).length ? `
-        <h3>📊 各課程範疇弱點</h3>
+        <h3>各課程範疇弱點</h3>
         <div class="card-grid">
           ${insights.weak_strand_analysis.map(ws => `
             <div class="ai-card">
@@ -358,18 +358,18 @@ export function buildClassReportHtml(
         </div>
       ` : ""}
       ${insights.error_type_analysis ? `
-        <h3>🧩 錯誤類型分析</h3>
+        <h3>錯誤類型分析</h3>
         <div class="two-col">
-          <div class="ai-card"><div class="ai-card-head"><strong>概念性誤解</strong><span class="emoji">💭</span></div><p>${escapeHtml(insights.error_type_analysis.conceptual || "—")}</p></div>
-          <div class="ai-card"><div class="ai-card-head"><strong>程序性錯誤</strong><span class="emoji">⚙️</span></div><p>${escapeHtml(insights.error_type_analysis.procedural || "—")}</p></div>
+          <div class="ai-card"><div class="ai-card-head"><strong>概念性誤解</strong></div><p>${escapeHtml(insights.error_type_analysis.conceptual || "—")}</p></div>
+          <div class="ai-card"><div class="ai-card-head"><strong>程序性錯誤</strong></div><p>${escapeHtml(insights.error_type_analysis.procedural || "—")}</p></div>
         </div>
       ` : ""}
-      ${insights.attention_students_note ? `<h3>👀 需要個別關注的學生</h3><div class="warn-box">${escapeHtml(insights.attention_students_note)}</div>` : ""}
-      ${insights.positive_findings ? `<h3>💪 全班亮點</h3><div class="success-box">${escapeHtml(insights.positive_findings)}</div>` : ""}
+      ${insights.attention_students_note ? `<h3>需要個別關注的學生群組</h3><div class="warn-box">${escapeHtml(insights.attention_students_note)}</div>` : ""}
+      ${insights.positive_findings ? `<h3>${scopeText}學習亮點</h3><div class="success-box">${escapeHtml(insights.positive_findings)}</div>` : ""}
     </section>
     ${(insights.teaching_recommendations || []).length ? `
       <section id="sec-teach" class="section">
-        <h2><span class="sec-icon">💡</span>教學建議</h2>
+        <h2>教學建議</h2>
         <div class="card-grid">
           ${insights.teaching_recommendations.map(t => {
             const pri = (t.priority || "").toString();
@@ -397,7 +397,6 @@ export function buildClassReportHtml(
     return `
     <details class="student-block lv-${lv}" ${idx < 3 ? "open" : ""}>
       <summary>
-        <span class="stu-icon">🧑‍🎓</span>
         ${showClassCol && s.class_name ? `<span class="chip">${escapeHtml(s.class_name)}</span>` : ""}
         <span class="stu-name">${escapeHtml(s.student_name)}</span>
         <span class="stu-score">${s.total_marks_awarded}/${s.total_marks_possible}</span>
@@ -415,7 +414,7 @@ export function buildClassReportHtml(
                   <td>${escapeHtml(q.strand)}</td>
                   <td>${escapeHtml(q.topic)}</td>
                   <td class="num">${q.marks_awarded}/${q.marks_possible}</td>
-                  <td class="result-cell">${q.is_correct ? "<span class='ok'>✅</span>" : "<span class='ng'>❌</span>"}</td>
+                  <td class="result-cell">${q.is_correct ? "<span class='ok'>✓</span>" : "<span class='ng'>✗</span>"}</td>
                   <td>${escapeHtml(q.student_answer || "")}</td>
                   <td>${escapeHtml(q.correct_answer || "")}</td>
                   <td>${escapeHtml(q.error_type || "")}${q.error_description ? `<div class="muted small">${escapeHtml(q.error_description)}</div>` : ""}</td>
@@ -438,17 +437,17 @@ export function buildClassReportHtml(
 <style>
   @page { size: A4; margin: 14mm; }
   :root {
-    --accent: #667eea;
-    --accent2: #764ba2;
-    --green: #43a047;
-    --blue: #1e88e5;
-    --yellow: #f9a825;
-    --red: #e53935;
-    --fg: #1a2230;
-    --fg2: #5b6573;
-    --border: #e2e8f0;
+    --accent: #1F205C;
+    --accent2: #C62828;
+    --green: #1B7A4A;
+    --blue: #235390;
+    --yellow: #C27D16;
+    --red: #C62828;
+    --fg: #141829;
+    --fg2: #525B70;
+    --border: #D9DFE9;
     --card: #ffffff;
-    --bg: #f0f2f5;
+    --bg: #F5F6FA;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
@@ -462,36 +461,20 @@ export function buildClassReportHtml(
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
   /* Hero */
   .hero {
-    background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
-    color: #fff;
-    padding: 40px 28px 30px;
-    border-radius: 0 0 24px 24px;
+    background: #ffffff;
+    color: var(--fg);
+    padding: 32px 28px 26px;
+    border-top: 4px solid var(--accent2);
+    border-bottom: 1px solid var(--border);
     margin-bottom: 20px;
-    box-shadow: 0 4px 20px rgba(102,126,234,0.25);
     position: relative;
-    overflow: hidden;
-  }
-  .hero::before {
-    content: "";
-    position: absolute; right: -60px; top: -60px;
-    width: 240px; height: 240px;
-    background: rgba(255,255,255,0.08);
-    border-radius: 50%;
-  }
-  .hero::after {
-    content: "";
-    position: absolute; right: 60px; bottom: -100px;
-    width: 200px; height: 200px;
-    background: rgba(255,255,255,0.06);
-    border-radius: 50%;
   }
   .hero-inner { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 0 20px; }
-  .hero h1 { font-size: 1.9rem; margin-bottom: 8px; letter-spacing: 0.5px; }
-  .hero .meta { font-size: 0.95rem; opacity: 0.92; }
+  .hero h1 { font-size: 1.75rem; margin-bottom: 8px; letter-spacing: -0.02em; color: var(--accent); }
+  .hero .meta { font-size: 0.92rem; color: var(--fg2); }
   .hero .meta .pill {
-    display: inline-block; background: rgba(255,255,255,0.2);
-    padding: 3px 10px; border-radius: 999px; margin-right: 8px; font-weight: 600;
-    backdrop-filter: blur(4px);
+    display: inline-block; background: #ECEEF8; color: var(--accent);
+    padding: 2px 10px; border-radius: 4px; margin-right: 8px; font-weight: 600;
   }
   /* TOC */
   .toc {
@@ -533,19 +516,16 @@ export function buildClassReportHtml(
   /* Metric tiles */
   .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 4px 0 8px; }
   .metric {
-    background: linear-gradient(135deg, #fafbff 0%, #eef1ff 100%);
-    border: 1px solid #dde3ff;
-    border-radius: 12px;
+    background: #F5F6FA;
+    border: 1px solid var(--border);
+    border-radius: 8px;
     padding: 16px 14px;
     text-align: center;
-    transition: transform 0.2s, box-shadow 0.2s;
   }
-  .metric:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(102,126,234,0.18); }
   .metric .label { font-size: 0.78rem; color: var(--fg2); font-weight: 600; }
   .metric .value {
-    font-size: 1.9rem; font-weight: 800;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    -webkit-background-clip: text; background-clip: text; color: transparent;
+    font-size: 1.8rem; font-weight: 800;
+    color: var(--accent);
     margin-top: 4px;
   }
   .metric .sub { font-size: 0.72rem; color: var(--fg2); margin-top: 2px; }
@@ -569,9 +549,11 @@ export function buildClassReportHtml(
   /* Tables */
   table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
   thead th {
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    color: #fff; padding: 10px 12px;
+    background: #EDF0F6;
+    color: var(--fg); padding: 10px 12px;
     text-align: left; font-weight: 600; font-size: 0.85rem;
+    border-top: 1px solid var(--border);
+    border-bottom: 1.5px solid #BAC3D4;
   }
   thead th:first-child { border-top-left-radius: 8px; }
   thead th:last-child { border-top-right-radius: 8px; }
@@ -742,13 +724,13 @@ export function buildClassReportHtml(
   }
   .fab button {
     border: none; cursor: pointer;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    color: #fff; padding: 12px 18px;
-    border-radius: 999px; font-weight: 700; font-size: 0.9rem;
-    box-shadow: 0 6px 18px rgba(102,126,234,0.45);
-    transition: transform 0.2s, box-shadow 0.2s;
+    background: var(--accent);
+    color: #fff; padding: 11px 18px;
+    border-radius: 8px; font-weight: 600; font-size: 0.88rem;
+    box-shadow: 0 4px 12px rgba(20,24,41,0.18);
+    transition: background-color 0.2s;
   }
-  .fab button:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(102,126,234,0.55); }
+  .fab button:hover { background: #151642; }
   .fab .top-btn { background: #fff; color: var(--accent); border: 1px solid var(--border); box-shadow: 0 4px 10px rgba(0,0,0,0.08); }
   .footer { text-align: center; color: var(--fg2); font-size: 0.85rem; padding: 24px 0 10px; }
   /* Print */
@@ -770,7 +752,7 @@ export function buildClassReportHtml(
 <body>
 <header class="hero">
   <div class="hero-inner">
-    <h1>📊 數學學生表現分析報告</h1>
+    <h1>中華基督教會基慈小學 數學學生表現分析報告</h1>
     <div class="meta">
       <span class="pill">${escapeHtml(grade)}</span>
       <span class="pill">${escapeHtml(classLabel || "全班")}</span>
@@ -780,33 +762,33 @@ export function buildClassReportHtml(
 </header>
 <div class="wrap">
   <nav class="toc" aria-label="目錄">
-    <a href="#sec-overview">📋 整體概覽</a>
-    ${comparisonHtml ? `<a href="#sec-compare">🏫 跨班比較</a>` : ""}
-    <a href="#sec-rank">🏅 學生成績</a>
-    <a href="#sec-strand">📊 各範疇</a>
-    ${weakCount ? `<a href="#sec-weak">🎯 弱項題目</a>` : ""}
-    <a href="#sec-qstats">📝 逐題統計</a>
-    ${insights && !insights.parse_error ? `<a href="#sec-ai">🧠 AI 分析</a>` : ""}
-    ${insights && (insights.teaching_recommendations || []).length ? `<a href="#sec-teach">💡 教學建議</a>` : ""}
-    <a href="#sec-students">🧑‍🎓 個別批改</a>
+    <a href="#sec-overview">整體概覽</a>
+    ${comparisonHtml ? `<a href="#sec-compare">跨班比較</a>` : ""}
+    <a href="#sec-rank">學生成績</a>
+    <a href="#sec-strand">各範疇</a>
+    ${weakCount ? `<a href="#sec-weak">弱項題目</a>` : ""}
+    <a href="#sec-qstats">逐題統計</a>
+    ${insights && !insights.parse_error ? `<a href="#sec-ai">AI 分析</a>` : ""}
+    ${insights && (insights.teaching_recommendations || []).length ? `<a href="#sec-teach">教學建議</a>` : ""}
+    <a href="#sec-students">個別批改</a>
   </nav>
 
   <section id="sec-overview" class="section">
-    <h2><span class="sec-icon">📋</span>整體概覽</h2>
+    <h2>整體概覽</h2>
     <div class="metrics">
       <div class="metric"><div class="label">學生總數</div><div class="value">${totalStudents}</div><div class="sub">含未批改</div></div>
       <div class="metric"><div class="label">成功批改</div><div class="value">${totalValid}</div><div class="sub">有效樣本</div></div>
       <div class="metric"><div class="label">${scopeText}平均</div><div class="value">${classAvg.toFixed(1)}%</div><div class="sub">總得分率</div></div>
       <div class="metric"><div class="label">弱項題目</div><div class="value">${weakCount}</div><div class="sub">需重點關注</div></div>
     </div>
-    <h3>📈 成績分佈</h3>
+    <h3>成績分佈</h3>
     ${distBar}
   </section>
 
   ${comparisonHtml}
 
   <section id="sec-rank" class="section">
-    <h2><span class="sec-icon">🏅</span>學生成績排行</h2>
+    <h2>學生成績排行</h2>
     <div style="overflow-x:auto;">
       <table>
         <thead><tr><th class="num" style="width:60px;">名次</th>${showClassCol ? "<th>班別</th>" : ""}<th>姓名</th><th class="num">得分</th><th class="num">百分比</th><th>等級</th></tr></thead>
@@ -816,19 +798,19 @@ export function buildClassReportHtml(
   </section>
 
   <section id="sec-strand" class="section">
-    <h2><span class="sec-icon">📊</span>各範疇表現</h2>
+    <h2>各範疇表現</h2>
     ${strandBars || `<p class="muted">暫無範疇資料</p>`}
   </section>
 
   ${weakCount ? `
     <section id="sec-weak" class="section">
-      <h2><span class="sec-icon">🎯</span>${scopeText}弱項題目</h2>
+      <h2>${scopeText}弱項題目</h2>
       <div class="weak-grid">${weakCards}</div>
     </section>
   ` : ""}
 
   <section id="sec-qstats" class="section">
-    <h2><span class="sec-icon">📝</span>逐題統計</h2>
+    <h2>逐題統計</h2>
     <div style="overflow-x:auto;">
       <table>
         <thead><tr><th>題號</th><th>範疇</th><th>課題</th><th class="num">滿分</th><th class="num">答對</th><th>正確率</th><th class="num">平均分</th></tr></thead>
@@ -840,17 +822,17 @@ export function buildClassReportHtml(
   ${insightsHtml}
 
   <section id="sec-students" class="section">
-    <h2><span class="sec-icon">🧑‍🎓</span>學生個別批改詳情</h2>
+    <h2>學生個別批改詳情</h2>
     <p class="muted small" style="margin-bottom:12px;">前 3 位預設展開，其餘點擊姓名可展開／收合。列印時自動全部展開。</p>
     ${studentDetailHtml || `<p class="muted">暫無學生資料</p>`}
   </section>
 
-  <div class="footer">本報告由「數學學生表現分析系統」自動生成 · ${dateStr}</div>
+  <div class="footer">本報告由中華基督教會基慈小學「數學學生表現分析系統」自動生成 · ${dateStr}</div>
 </div>
 
 <div class="fab">
-  <button class="top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="回到頂部">⬆ 頂部</button>
-  <button onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">🖨️ 列印 / 儲存 PDF</button>
+  <button class="top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="回到頂部">返回頂部</button>
+  <button onclick="document.querySelectorAll('details').forEach(d=>d.open=true);window.print()">列印 / 儲存 PDF</button>
 </div>
 </body>
 </html>`;

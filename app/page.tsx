@@ -80,6 +80,26 @@ function fileSignature(file: File, renderMode: RenderMode): string {
   return `${file.name}:${file.size}:${file.lastModified}:${renderMode}`;
 }
 
+function IconDocument() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="8" y1="13" x2="16" y2="13" />
+      <line x1="8" y1="17" x2="13" y2="17" />
+    </svg>
+  );
+}
+
+function IconCheckSheet() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  );
+}
+
 export default function MathAnalyzer() {
   // Config state
   const [grade, setGrade] = useState("P4");
@@ -97,7 +117,7 @@ export default function MathAnalyzer() {
   const answerKeyRef = useRef<HTMLInputElement>(null);
   const jsonImportRef = useRef<HTMLInputElement>(null);
 
-  // Shared answer key cache (reused across classes in the same grade)
+  // Shared answer key cache
   const [cachedAnswerKey, setCachedAnswerKey] = useState<CachedAnswerKey | null>(null);
 
   // Analysis state
@@ -124,7 +144,7 @@ export default function MathAnalyzer() {
   // Tab
   const [activeTab, setActiveTab] = useState<TabId>("overview");
 
-  // Practice state (keyed by studentPracticeKey)
+  // Practice state
   const [practiceNumQ, setPracticeNumQ] = useState(5);
   const [practiceDiff, setPracticeDiff] = useState("適中");
   const [practiceResults, setPracticeResults] = useState<Record<string, PracticeResult>>({});
@@ -182,20 +202,20 @@ export default function MathAnalyzer() {
 
   const tabs: { id: TabId; label: string }[] = useMemo(() => {
     const list: { id: TabId; label: string }[] = [
-      { id: "overview", label: "📋 整體概覽" },
+      { id: "overview", label: "整體概覽" },
     ];
     if (isGradeView) {
-      list.push({ id: "compare", label: "🏫 班別比較" });
+      list.push({ id: "compare", label: "班別比較" });
     }
     list.push(
-      { id: "ranking", label: "🏅 學生成績" },
-      { id: "automark", label: "✏️ 自動批改" },
-      { id: "qstats", label: "📝 逐題分析" },
-      { id: "heatmap", label: "🔥 弱點熱圖" },
-      { id: "weak", label: "🎯 弱點診斷" },
-      { id: "teaching", label: "💡 教學建議" },
-      { id: "practice", label: "📝 弱點練習" },
-      { id: "export", label: "📥 匯出報告" },
+      { id: "ranking", label: "學生成績" },
+      { id: "automark", label: "自動批改" },
+      { id: "qstats", label: "逐題分析" },
+      { id: "heatmap", label: "弱點熱圖" },
+      { id: "weak", label: "弱點診斷" },
+      { id: "teaching", label: "教學建議" },
+      { id: "practice", label: "弱點練習" },
+      { id: "export", label: "匯出報告" },
     );
     return list;
   }, [isGradeView]);
@@ -445,7 +465,7 @@ export default function MathAnalyzer() {
     if (errors.length) parts.push(`略過錯誤檔：${errors.join("；")}`);
     setImportNotice({
       type: errors.length ? "error" : "success",
-      text: `匯入完成（目前共 ${merged.length} 班）— ${parts.join("；")}`,
+      text: `匯入完成（目前共 ${merged.length} 班）：${parts.join("；")}`,
     });
   }
 
@@ -524,17 +544,15 @@ export default function MathAnalyzer() {
     let studentDoc: PDFDocumentProxy | null = null;
 
     try {
-      // Step 1: Load student PDF
-      setStatusMsg(`📖 正在讀取 ${cleanClassName} 試卷 PDF…`);
+      setStatusMsg(`正在讀取 ${cleanClassName} 試卷 PDF…`);
       studentDoc = await loadPdfDocument(studentPdf, (message, percent) => {
-        setStatusMsg(`📖 正在讀取 ${cleanClassName} 試卷 PDF：${message}`);
+        setStatusMsg(`正在讀取 ${cleanClassName} 試卷 PDF：${message}`);
         if (typeof percent === "number") setProgress(Math.min(5, Math.max(1, Math.round(percent * 0.05))));
       });
       const totalPages = studentDoc.numPages;
       setTotalPdfPages(totalPages);
       setProgress(5);
 
-      // Step 2: Reuse cached answer key or analyze once
       let questionSchema: AnswerKeyQuestion[];
       let initialExcluded: string[] = [];
       const sig = fileSignature(answerKeyFile, renderMode);
@@ -542,20 +560,20 @@ export default function MathAnalyzer() {
       if (cachedAnswerKey && cachedAnswerKey.grade === grade && cachedAnswerKey.signature === sig) {
         questionSchema = cachedAnswerKey.questionSchema;
         initialExcluded = cachedAnswerKey.excludedRefs;
-        setStatusMsg(`✅ 已沿用共用答案鍵（${questionSchema.length} 題），開始批改 ${cleanClassName}`);
+        setStatusMsg(`已沿用共用答案鍵（${questionSchema.length} 題），開始批改 ${cleanClassName}`);
         setProgress(15);
       } else {
-        setStatusMsg("📋 正在準備答案鍵…");
+        setStatusMsg("正在準備答案鍵…");
         const isPdf = answerKeyFile.type === "application/pdf" || /\.pdf$/i.test(answerKeyFile.name);
         const answerKey = isPdf
           ? await prepareAnswerKeyPdf(
               answerKeyFile,
               renderMode,
-              (done, total) => setStatusMsg(`📋 正在轉換答案鍵圖片 ${done}/${total} 頁…`),
-              message => setStatusMsg(`📋 正在讀取答案鍵：${message}`),
+              (done, total) => setStatusMsg(`正在轉換答案鍵圖片 ${done}/${total} 頁…`),
+              message => setStatusMsg(`正在讀取答案鍵：${message}`),
             )
           : { images: await imageToBase64(answerKeyFile) };
-        setStatusMsg("📋 正在分析答案鍵…");
+        setStatusMsg("正在分析答案鍵…");
         const keyResp = await fetch("/api/analyze-answer-key", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -571,11 +589,10 @@ export default function MathAnalyzer() {
         questionSchema = keyData.question_schema;
         setCachedAnswerKey({ signature: sig, grade, questionSchema, excludedRefs: [] });
         if (typeof keyData._model === "string" && keyData._model) setModelName(keyData._model);
-        setStatusMsg(`✅ 已從答案鍵識別 ${questionSchema.length} 題`);
+        setStatusMsg(`已從答案鍵識別 ${questionSchema.length} 題`);
         setProgress(15);
       }
 
-      // Step 3: Split into per-student chunks
       const studentNames = namesText.trim().split("\n").filter(Boolean).map(n => n.trim());
       const chunks: { index: number; startPage: number; endPage: number; name: string }[] = [];
       const pagesPerPaper = Math.max(1, Math.min(20, pagesPerStudent));
@@ -587,12 +604,11 @@ export default function MathAnalyzer() {
       setStudentProgress(chunks.map(chunk => ({
         ...chunk,
         status: "waiting",
-        detail: `第 ${chunk.startPage}–${chunk.endPage} 頁`,
+        detail: `第 ${chunk.startPage}-${chunk.endPage} 頁`,
         pageDone: 0,
         pageTotal: chunk.endPage - chunk.startPage + 1,
       })));
 
-      // Step 4: Analyze each student (concurrency-limited pipeline)
       const papers: GradingPaper[] = [];
       const baseProgress = 15;
       const progressPerStudent = (85 - baseProgress) / Math.max(chunks.length, 1);
@@ -616,7 +632,7 @@ export default function MathAnalyzer() {
               const ct = resp.headers.get("content-type") || "";
               if (!ct.includes("application/json")) {
                 const txt = await resp.text();
-                throw new Error(`Server returned non-JSON (HTTP ${resp.status}): ${txt.slice(0, 160)}`);
+                throw new Error(`伺服器回傳非 JSON（HTTP ${resp.status}）：${txt.slice(0, 160)}`);
               }
               const data = await resp.json();
               if (!resp.ok || data.parse_error || !Array.isArray(data.question_results)) {
@@ -675,7 +691,7 @@ export default function MathAnalyzer() {
             : { status: "done", detail: "AI 批改完成" });
           doneCount++;
           setProgress(Math.min(99, Math.round(baseProgress + doneCount * progressPerStudent)));
-          setStatusMsg(`🤖 ${cleanClassName}：已完成 ${doneCount}/${chunks.length} 位學生（並發 ${STUDENT_CONCURRENCY} 路）`);
+          setStatusMsg(`${cleanClassName}：已完成 ${doneCount}/${chunks.length} 位學生（並發 ${STUDENT_CONCURRENCY} 路）`);
         }
       };
 
@@ -705,14 +721,14 @@ export default function MathAnalyzer() {
       };
       if (papers.some(paper => pendingReview(paper, validExcluded).length)) {
         setProgress(100);
-        setStatusMsg(`${cleanClassName} AI 批改完成，等待老師覆核。`);
+        setStatusMsg(`${cleanClassName} 批改完成，等待老師覆核。`);
         setReviewRun(run);
       } else {
         await finishReport(run);
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      setStatusMsg(`❌ 分析時發生錯誤：${msg}`);
+      setStatusMsg(`分析時發生錯誤：${msg}`);
     } finally {
       if (studentDoc) void studentDoc.destroy();
       setAnalyzing(false);
@@ -822,288 +838,359 @@ export default function MathAnalyzer() {
   /* ───────────── RENDER ───────────── */
   return (
     <div>
-      {/* Header */}
-      <div className="header">
-        <img src="/logo.png" alt="校徽" />
-        <div>
-          <h1>📊 中華基督教會基慈小學 · 數學學生表現分析系統</h1>
-          <p>支援分班逐班批改、JSON 多班合併、班別比較與全級弱點診斷 · 基於香港小學數學課程綱要</p>
-          <p style={{ fontSize: "0.78rem", marginTop: 4, opacity: 0.75 }}>
-            🤖 AI 模型（阿里雲 Qwen）：視覺批改 <strong>{modelName}</strong> · 文字分析 <strong>{textModelName}</strong>
-          </p>
+      {/* Institutional Masthead */}
+      <header className="masthead">
+        <div className="masthead-inner">
+          <div className="masthead-brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="中華基督教會基慈小學校徽" className="masthead-crest" />
+            <div className="masthead-titles">
+              <h1>中華基督教會基慈小學 數學表現分析系統</h1>
+              <p className="masthead-subtitle">分班批改、紅筆識別與全級跨班弱點診斷工作台</p>
+            </div>
+          </div>
+          <div className="masthead-meta">
+            <span>視覺批改 <strong>{modelName}</strong></span>
+            <span>文字分析 <strong>{textModelName}</strong></span>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div className="container">
-        {/* Step 1 & 2: Upload & Class Input */}
-        <div className="card" style={{ marginTop: 16 }}>
-          <h2 style={{ marginBottom: 12 }}>📁 分班上傳試卷與共用答案鍵</h2>
-          <div className="two-col">
-            <div>
-              <h3 style={{ marginBottom: 8 }}>📋 全級共用答案鍵（必填，同級只須分析一次）</h3>
-              <div className={`upload-zone ${answerKeyFile ? "has-file" : ""}`} onClick={() => answerKeyRef.current?.click()}>
-                <input
-                  ref={answerKeyRef}
-                  type="file"
-                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                  onChange={e => {
-                    if (e.target.files?.[0]) setAnswerKeyFile(e.target.files[0]);
-                  }}
-                />
-                {answerKeyFile ? `✅ ${answerKeyFile.name}` : "點擊選擇答案鍵（Word 匯出 PDF、掃描 PDF、JPG 或 PNG）"}
-              </div>
-              {answerKeyCacheValid && cachedAnswerKey && (
-                <div className="key-cache-bar">
-                  <span>
-                    已解析共用答案鍵（<strong>{cachedAnswerKey.questionSchema.length}</strong> 題
-                    {cachedAnswerKey.excludedRefs.length ? `，其中 ${cachedAnswerKey.excludedRefs.length} 題不計分` : ""}），批改下一班將自動沿用。
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={analyzing}
-                    onClick={() => setCachedAnswerKey(null)}
-                  >
-                    重新分析答案鍵
-                  </button>
+      <main className="container">
+        {/* Asymmetric Two-Column Workbench */}
+        <div className="workspace-grid">
+          {/* Primary Left Sheet: Upload + Config + Run */}
+          <section className="sheet" aria-label="試卷上傳與設定">
+            <div className="sheet-section">
+              <div className="section-header">
+                <div>
+                  <h2>上傳試卷與共用答案鍵</h2>
+                  <p className="section-desc">同一年級只需上傳並分析一次答案鍵，之後逐班上傳學生試卷 PDF 即可。</p>
                 </div>
-              )}
-            </div>
-
-            <div>
-              <h3 style={{ marginBottom: 8 }}>📄 單班學生試卷 PDF（必填）</h3>
-              <div className={`upload-zone ${studentPdf ? "has-file" : ""}`} onClick={() => studentPdfRef.current?.click()}>
-                <input
-                  ref={studentPdfRef}
-                  type="file"
-                  accept=".pdf"
-                  onChange={e => {
-                    if (e.target.files?.[0]) void handleStudentPdf(e.target.files[0]);
-                  }}
-                />
-                {studentPdf ? `✅ ${studentPdf.name}` : "點擊選擇該班學生試卷 PDF"}
               </div>
-              {totalPdfPages > 0 && (
-                <div className="info-box" style={{ marginTop: 8 }}>
-                  📄 共 <strong>{totalPdfPages}</strong> 頁 · 每人 <strong>{pagesPerStudent}</strong> 頁 · 估計 <strong>{estStudents}</strong> 位學生
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
 
-        {/* Config */}
-        <div className="card">
-          <h2 style={{ marginBottom: 12 }}>⚙️ 年級與班別設定</h2>
-          <div className="form-row">
-            <div className="form-group">
-              <label>年級</label>
-              <select value={grade} onChange={e => handleGradeChange(e.target.value)}>
-                {["P1", "P2", "P3", "P4", "P5", "P6"].map(g => <option key={g}>{g}</option>)}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>班別名稱（例如 {gradeNumber}信、{gradeNumber}望、{gradeNumber}A）</label>
-              <input
-                value={className}
-                onChange={e => setClassName(e.target.value)}
-                placeholder={`例：${gradeNumber}信`}
-              />
-              <div className="class-quick-picks">
-                {quickClassOptions.map(opt => (
-                  <button
-                    key={opt}
-                    type="button"
-                    className={`class-pick-btn ${className.trim() === opt ? "active" : ""}`}
-                    onClick={() => setClassName(opt)}
+              <div className="two-col">
+                <div>
+                  <div className="upload-field-label">
+                    <span>全級共用答案鍵</span>
+                    <small>必填，同級只須分析一次</small>
+                  </div>
+                  <div
+                    className={`upload-zone ${answerKeyFile ? "has-file" : ""}`}
+                    onClick={() => answerKeyRef.current?.click()}
                   >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="form-group">
-              <label>每位學生的試卷頁數</label>
-              <input type="number" min={1} max={20} value={pagesPerStudent} onChange={e => setPagesPerStudent(parseInt(e.target.value) || 4)} />
-            </div>
-            <div className="form-group">
-              <label>評估名稱／備註（可選）</label>
-              <input value={assessmentLabel} onChange={e => setAssessmentLabel(e.target.value)} placeholder="例：2026-27 上學期測驗一" />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="marking-mode">試卷批改模式（紅筆識別）</label>
-              <select id="marking-mode" value={markingMode} onChange={e => setMarkingMode(e.target.value as MarkingMode)}>
-                <option value="teacher_marked">已由老師紅筆批改（優先識別紅筆 ✓ / ✗ / 部分分）</option>
-                <option value="ai_grade">未批改原卷（由 AI 按答案鍵自動批改）</option>
-              </select>
-              <small>
-                {markingMode === "teacher_marked"
-                  ? "建議彩色掃描：AI 會優先按老師紅筆剔、交叉及給分計分（忽略紅筆改正字樣），並同時讀取學生錯答作弱點診斷。"
-                  : "適用於尚未批改的空白原卷，由 AI 直接核對答案鍵評分。"}
-              </small>
-            </div>
-            <div className="form-group">
-              <label htmlFor="render-mode">掃描辨識畫質</label>
-              <select id="render-mode" value={renderMode} onChange={e => setRenderMode(e.target.value as RenderMode)}>
-                {Object.entries(PDF_RENDER_PRESETS).map(([mode, preset]) => <option key={mode} value={mode}>{preset.label}</option>)}
-              </select>
-              <small>{PDF_RENDER_PRESETS[renderMode].hint}</small>
-            </div>
-          </div>
-          <div className="form-group full" style={{ marginTop: 10 }}>
-            <label>🏷️ 該班學生姓名（可選，每行一個）</label>
-            <textarea
-              rows={4}
-              value={namesText}
-              onChange={e => setNamesText(e.target.value)}
-              placeholder={"陳大文\n李小明\n黃美玲\n（留空則自動命名為學生1、學生2…）"}
-            />
-          </div>
-        </div>
-
-        {/* Analyze Button */}
-        <div style={{ textAlign: "center", margin: "16px 0", display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-          <button
-            className="btn btn-primary"
-            style={{ fontSize: "1.05rem", padding: "13px 34px" }}
-            disabled={!studentPdf || !answerKeyFile || analyzing || publishingReport}
-            onClick={runAnalysis}
-          >
-            {analyzing
-              ? `⏳ 正在批改 ${className.trim() || "班級"}…`
-              : reviewRun
-                ? `重新批改 ${className.trim() || "本班"}`
-                : `🔍 開始批改並加入「${className.trim() || `${gradeNumber}班`}」`}
-          </button>
-          {classBatches.length > 0 && !analyzing && !reviewRun && (
-            <button type="button" className="btn btn-secondary" onClick={prepareNextClass}>
-              準備輸入下一班
-            </button>
-          )}
-        </div>
-
-        {/* Multi-Class Batch Manager & JSON Merge Bar */}
-        <div className="card">
-          <div className="batch-header">
-            <div>
-              <h2>🏫 已收錄班別與全級合併（目前 {classBatches.length} 班）</h2>
-              <p style={{ fontSize: "0.84rem", color: "var(--fg2)", marginTop: 2 }}>
-                可逐班批改加入，或由各班老師各自匯出 JSON 後，於此一次選取多個 .json 檔自動合併成全級數據。
-              </p>
-            </div>
-            <div className="batch-actions">
-              <input
-                ref={jsonImportRef}
-                type="file"
-                accept=".json,application/json"
-                multiple
-                style={{ display: "none" }}
-                onChange={handleJsonImport}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={analyzing || publishingReport}
-                onClick={() => jsonImportRef.current?.click()}
-              >
-                📂 匯入班級／全級 JSON（支援多檔合併）
-              </button>
-              {classBatches.length > 0 && (
-                <>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={exportAllClassesJson}>
-                    💾 匯出{classBatches.length >= 2 ? "全級合併" : "班級"} JSON
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={clearAllBatches}>
-                    清空全部
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {importNotice && (
-            <div className={importNotice.type === "error" ? "error-box" : "success-box"}>
-              {importNotice.text}
-            </div>
-          )}
-
-          {classBatches.length > 0 && gradeSummary ? (
-            <div className="batch-grid">
-              {classBatches.map(batch => {
-                const agg = gradeSummary.byClass[batch.className];
-                const isSelected = !isGradeView && effectiveScope === batch.className;
-                return (
-                  <div key={batch.className} className={`batch-card ${isSelected ? "is-active" : ""}`}>
-                    <div className="batch-card-top">
-                      <span className="batch-card-name">{batch.className}</span>
-                      <span className="batch-card-avg">平均 {agg?.class_average ?? 0}%</span>
-                    </div>
-                    <div className="batch-card-meta">
-                      {batch.grade} · {agg?.valid_students ?? 0} 位有效學生 · 弱題 {agg?.weak_questions.length ?? 0} 題
-                    </div>
-                    <div className="batch-card-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setActiveScope(batch.className)}
-                      >
-                        查看
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => exportSingleClassJson(batch)}
-                      >
-                        匯出 JSON
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => removeClassBatch(batch.className)}
-                      >
-                        移除
-                      </button>
+                    <input
+                      ref={answerKeyRef}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                      onChange={e => {
+                        if (e.target.files?.[0]) setAnswerKeyFile(e.target.files[0]);
+                      }}
+                    />
+                    <div className="upload-icon"><IconCheckSheet /></div>
+                    <div className="upload-copy">
+                      <strong>{answerKeyFile ? answerKeyFile.name : "選擇答案鍵檔案"}</strong>
+                      <span>{answerKeyFile ? "點擊更換檔案" : "支援 PDF、JPG 或 PNG"}</span>
                     </div>
                   </div>
-                );
-              })}
+                  {answerKeyCacheValid && cachedAnswerKey && (
+                    <div className="key-cache-bar">
+                      <span>
+                        已解析 <strong>{cachedAnswerKey.questionSchema.length}</strong> 題
+                        {cachedAnswerKey.excludedRefs.length ? `（${cachedAnswerKey.excludedRefs.length} 題不計分）` : ""}，批改下一班將自動沿用。
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={analyzing}
+                        onClick={() => setCachedAnswerKey(null)}
+                      >
+                        重新分析
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="upload-field-label">
+                    <span>單班學生試卷 PDF</span>
+                    <small>建議彩色掃描</small>
+                  </div>
+                  <div
+                    className={`upload-zone ${studentPdf ? "has-file" : ""}`}
+                    onClick={() => studentPdfRef.current?.click()}
+                  >
+                    <input
+                      ref={studentPdfRef}
+                      type="file"
+                      accept=".pdf"
+                      onChange={e => {
+                        if (e.target.files?.[0]) void handleStudentPdf(e.target.files[0]);
+                      }}
+                    />
+                    <div className="upload-icon"><IconDocument /></div>
+                    <div className="upload-copy">
+                      <strong>{studentPdf ? studentPdf.name : "選擇該班試卷 PDF"}</strong>
+                      <span>
+                        {totalPdfPages > 0
+                          ? `共 ${totalPdfPages} 頁，每人 ${pagesPerStudent} 頁，約 ${estStudents} 位學生`
+                          : "點擊選擇該班合併 PDF"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-          ) : (
-            <p style={{ fontSize: "0.86rem", color: "var(--fg2)" }}>
-              尚未收錄任何班級。請先批改第一個班別，或直接匯入已儲存的 .json 班級數據檔。
-            </p>
-          )}
+
+            <div className="sheet-section">
+              <div className="section-header">
+                <h2>年級、班別與批改設定</h2>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="grade-select">年級</label>
+                  <select id="grade-select" value={grade} onChange={e => handleGradeChange(e.target.value)}>
+                    {["P1", "P2", "P3", "P4", "P5", "P6"].map(g => <option key={g}>{g}</option>)}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="pages-input">每位學生試卷頁數</label>
+                  <input
+                    id="pages-input"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={pagesPerStudent}
+                    onChange={e => setPagesPerStudent(parseInt(e.target.value) || 4)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="assessment-input">評估名稱（選填）</label>
+                  <input
+                    id="assessment-input"
+                    value={assessmentLabel}
+                    onChange={e => setAssessmentLabel(e.target.value)}
+                    placeholder="例：2026-27 上學期測驗一"
+                  />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="class-name-input">班別</label>
+                  <div className="class-input-combo">
+                    <div className="segmented segmented-full" role="group" aria-label="快捷班別選擇">
+                      {quickClassOptions.map(opt => (
+                        <button
+                          key={opt}
+                          type="button"
+                          aria-pressed={className.trim() === opt}
+                          onClick={() => setClassName(opt)}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      id="class-name-input"
+                      style={{ width: 92 }}
+                      value={className}
+                      onChange={e => setClassName(e.target.value)}
+                      placeholder={`${gradeNumber}信`}
+                      aria-label="自訂班別名稱"
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="render-mode">掃描辨識畫質</label>
+                  <select id="render-mode" value={renderMode} onChange={e => setRenderMode(e.target.value as RenderMode)}>
+                    {Object.entries(PDF_RENDER_PRESETS).map(([mode, preset]) => (
+                      <option key={mode} value={mode}>{preset.label}（{preset.hint}）</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 16 }}>
+                <label>試卷批改模式</label>
+                <div className="segmented segmented-full" role="group" aria-label="試卷批改模式">
+                  <button
+                    type="button"
+                    aria-pressed={markingMode === "teacher_marked"}
+                    onClick={() => setMarkingMode("teacher_marked")}
+                  >
+                    已由老師紅筆批改（優先識別紅筆剔、交叉及部分分）
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={markingMode === "ai_grade"}
+                    onClick={() => setMarkingMode("ai_grade")}
+                  >
+                    未批改原卷（由 AI 按答案鍵批改）
+                  </button>
+                </div>
+                <small>
+                  {markingMode === "teacher_marked"
+                    ? "以老師紅筆批改記號為得分依據，忽略紅筆改正字樣，同時讀取學生原本錯答作弱點診斷。"
+                    : "適用於未經批改的空白原卷，由 AI 直接核對答案鍵評分。"}
+                </small>
+              </div>
+
+              <div className="form-group full">
+                <label htmlFor="names-textarea">該班學生姓名（選填，每行一位）</label>
+                <textarea
+                  id="names-textarea"
+                  rows={3}
+                  value={namesText}
+                  onChange={e => setNamesText(e.target.value)}
+                  placeholder={"陳大文\n李小明\n黃美玲（留空則自動命名為學生1、學生2…）"}
+                />
+              </div>
+            </div>
+
+            <div className="sheet-section action-bar">
+              <span style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
+                {studentPdf && answerKeyFile
+                  ? `就緒：準備批改「${className.trim() || `${gradeNumber}班`}」`
+                  : "請先上傳答案鍵與該班試卷 PDF"}
+              </span>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {classBatches.length > 0 && !analyzing && !reviewRun && (
+                  <button type="button" className="btn btn-secondary" onClick={prepareNextClass}>
+                    清空並準備下一班
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg"
+                  disabled={!studentPdf || !answerKeyFile || analyzing || publishingReport}
+                  onClick={runAnalysis}
+                >
+                  {analyzing
+                    ? `正在批改 ${className.trim() || "班級"}…`
+                    : reviewRun
+                      ? `重新批改 ${className.trim() || "本班"}`
+                      : `開始批改並加入「${className.trim() || `${gradeNumber}班`}」`}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Right Rail: Class Ledger & JSON Merge */}
+          <aside className="sheet ledger-sheet" aria-label="已收錄班別與數據合併">
+            <div className="sheet-section">
+              <div className="section-header" style={{ marginBottom: 8 }}>
+                <h2>已收錄班別（{classBatches.length}）</h2>
+                {classBatches.length > 0 && (
+                  <button type="button" className="btn btn-danger-ghost btn-sm" onClick={clearAllBatches}>
+                    清空全部
+                  </button>
+                )}
+              </div>
+              <p className="section-desc">
+                逐班批改自動收錄於此，或由各班科任老師各自匯出 JSON 後一次多選合併成全級數據。
+              </p>
+
+              {importNotice && (
+                <div className={importNotice.type === "error" ? "error-box" : "success-box"}>
+                  {importNotice.text}
+                </div>
+              )}
+
+              {classBatches.length > 0 && gradeSummary ? (
+                <div className="ledger-list" style={{ marginTop: 10 }}>
+                  {classBatches.map(batch => {
+                    const agg = gradeSummary.byClass[batch.className];
+                    const isSelected = !isGradeView && effectiveScope === batch.className;
+                    return (
+                      <div key={batch.className} className={`ledger-row ${isSelected ? "is-active" : ""}`}>
+                        <div className="ledger-row-main" onClick={() => setActiveScope(batch.className)}>
+                          <div className="ledger-row-title">
+                            <strong>{batch.className}</strong>
+                            <span className="ledger-row-score">{agg?.class_average ?? 0}%</span>
+                          </div>
+                          <div className="ledger-row-meta">
+                            {batch.grade}，{agg?.valid_students ?? 0} 人，弱題 {agg?.weak_questions.length ?? 0} 題
+                          </div>
+                        </div>
+                        <div className="ledger-row-actions">
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportSingleClassJson(batch)}>
+                            匯出
+                          </button>
+                          <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => removeClassBatch(batch.className)}>
+                            移除
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="ledger-empty">
+                  尚未收錄任何班級。完成第一班批改，或直接匯入已儲存的班級 JSON 檔案，即可於下方查看分析報表。
+                </div>
+              )}
+
+              <div className="ledger-footer-actions">
+                <input
+                  ref={jsonImportRef}
+                  type="file"
+                  accept=".json,application/json"
+                  multiple
+                  style={{ display: "none" }}
+                  onChange={handleJsonImport}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={analyzing || publishingReport}
+                  onClick={() => jsonImportRef.current?.click()}
+                >
+                  匯入班級或全級 JSON（支援多檔合併）
+                </button>
+                {classBatches.length > 0 && (
+                  <button type="button" className="btn btn-primary" onClick={exportAllClassesJson}>
+                    匯出{classBatches.length >= 2 ? "全級合併" : "本班"}數據 (.json)
+                  </button>
+                )}
+              </div>
+            </div>
+          </aside>
         </div>
 
         {/* Teacher Review */}
         {reviewRun && (
-          <TeacherReview
-            run={reviewRun}
-            busy={publishingReport}
-            error={reviewError}
-            onMark={saveTeacherMark}
-            onToggleExcluded={toggleExcluded}
-            onFinish={publishReviewedReport}
-          />
+          <div style={{ marginTop: 22 }}>
+            <TeacherReview
+              run={reviewRun}
+              busy={publishingReport}
+              error={reviewError}
+              onMark={saveTeacherMark}
+              onToggleExcluded={toggleExcluded}
+              onFinish={publishReviewedReport}
+            />
+          </div>
         )}
 
         {/* Progress */}
         {!reviewRun && (analyzing || progress > 0) && (
-          <div className="card">
-            <div className="progress-bar"><div className="fill" style={{ width: `${progress}%` }} /></div>
+          <div className="card" style={{ marginTop: 22 }}>
             <div className="progress-head">
               <div>{statusMsg}</div>
               <strong>{progress}%</strong>
             </div>
+            <div className="progress-bar"><div className="fill" style={{ width: `${progress}%` }} /></div>
             {studentProgress.length > 0 && (
               <div className="student-progress-list">
                 {studentProgress.map(item => (
                   <div className={`student-progress-row ${item.status}`} key={item.index}>
                     <div className="student-progress-main">
                       <strong>{item.index}. {item.name}</strong>
-                      <span>第 {item.startPage}–{item.endPage} 頁</span>
+                      <span>第 {item.startPage}-{item.endPage} 頁</span>
                     </div>
                     <div className="student-progress-detail">
                       <span className={`student-status ${item.status}`}>{STUDENT_STATUS_LABELS[item.status]}</span>
@@ -1123,56 +1210,57 @@ export default function MathAnalyzer() {
 
         {/* ───── RESULTS ───── */}
         {activeAgg && gradeSummary && !activeAgg.error && (
-          <>
-            {/* Scope Switcher */}
-            <div className="scope-switcher" role="region" aria-label="切換全級或單班視圖">
-              <span className="scope-label">分析視角：</span>
-              {hasMultipleClasses && (
-                <button
-                  type="button"
-                  className={`scope-btn ${isGradeView ? "active" : ""}`}
-                  onClick={() => setActiveScope("ALL")}
-                >
-                  全級總覽（{classBatches.length} 班 · {gradeSummary.gradeAgg.total_students} 人 · {gradeSummary.gradeAgg.class_average}%）
-                </button>
-              )}
-              {gradeSummary.classNames.map(cls => {
-                const cAgg = gradeSummary.byClass[cls];
-                const selected = !isGradeView && effectiveScope === cls;
-                return (
+          <section className="results-shell" aria-label="數學表現分析報告">
+            <div className="results-header">
+              <div>
+                <h2 className="results-title">
+                  {reportGrade} {scopeDisplayName} 數學表現分析報告
+                </h2>
+                <p className="results-subtitle">
+                  {reportAssessmentLabel ? `${reportAssessmentLabel}，` : ""}
+                  共 {activeAgg.valid_students} 位有效學生，平均分 {activeAgg.class_average}%
+                  {!hasMultipleClasses ? "（再加入一班即可解鎖全級總覽與班別比較）" : ""}
+                </p>
+              </div>
+
+              <div className="segmented" role="group" aria-label="切換全級或單班視角">
+                {hasMultipleClasses && (
                   <button
-                    key={cls}
                     type="button"
-                    className={`scope-btn ${selected ? "active" : ""}`}
-                    onClick={() => setActiveScope(cls)}
+                    aria-pressed={isGradeView}
+                    onClick={() => setActiveScope("ALL")}
                   >
-                    {cls}（{cAgg.total_students} 人 · {cAgg.class_average}%）
+                    全級總覽（{classBatches.length} 班）
                   </button>
-                );
-              })}
-              {!hasMultipleClasses && (
-                <span style={{ fontSize: "0.8rem", color: "var(--fg2)", marginLeft: "auto" }}>
-                  再加入 1 個班別即可解鎖「全級總覽」及「班別比較」
-                </span>
-              )}
+                )}
+                {gradeSummary.classNames.map(cls => {
+                  const selected = !isGradeView && effectiveScope === cls;
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setActiveScope(cls)}
+                    >
+                      {cls}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <h2 style={{ margin: "12px 0 12px" }}>
-              📊 {reportGrade} · {scopeDisplayName}
-              {reportAssessmentLabel ? `（${reportAssessmentLabel}）` : ""} 數學表現分析報告
-            </h2>
-
-            <div className="tabs">
+            <nav className="tabs" aria-label="報告分頁">
               {tabs.map(t => (
-                <div
+                <button
                   key={t.id}
+                  type="button"
                   className={`tab ${currentTab === t.id ? "active" : ""}`}
                   onClick={() => setActiveTab(t.id)}
                 >
                   {t.label}
-                </div>
+                </button>
               ))}
-            </div>
+            </nav>
 
             {currentTab === "overview" && (
               <TabOverview
@@ -1242,12 +1330,13 @@ export default function MathAnalyzer() {
             )}
             {currentTab === "export" && (
               <div className="card">
-                <h3>📥 匯出分析報告與數據檔</h3>
-                <p style={{ margin: "10px 0", fontSize: "0.9rem", color: "var(--fg2)" }}>
-                  可下載完整 HTML 分析報告供離線閱讀或列印（全級報告會自動附帶跨班比較表）；亦可匯出 JSON 數據檔，方便日後繼續合併其他班別。
+                <h3>匯出分析報告與數據檔</h3>
+                <p className="section-desc" style={{ marginBottom: 16 }}>
+                  可下載完整 HTML 分析報告供離線閱讀或列印（全級報告自動附帶跨班比較表）；亦可匯出 JSON 數據檔以便日後合併其他班別。
                 </p>
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <button
+                    type="button"
                     className="btn btn-primary"
                     onClick={() =>
                       downloadHtmlFile(
@@ -1256,7 +1345,9 @@ export default function MathAnalyzer() {
                           activeAgg,
                           activeInsights,
                           reportGrade,
-                          isGradeView ? `${scopeDisplayName}${reportAssessmentLabel ? ` · ${reportAssessmentLabel}` : ""}` : `${effectiveScope}${reportAssessmentLabel ? ` · ${reportAssessmentLabel}` : ""}`,
+                          isGradeView
+                            ? `${scopeDisplayName}${reportAssessmentLabel ? ` ${reportAssessmentLabel}` : ""}`
+                            : `${effectiveScope}${reportAssessmentLabel ? ` ${reportAssessmentLabel}` : ""}`,
                           {
                             isGradeView,
                             comparison: isGradeView ? gradeSummary.comparison : null,
@@ -1265,7 +1356,7 @@ export default function MathAnalyzer() {
                       )
                     }
                   >
-                    📄 下載「{isGradeView ? "全級（含跨班比較）" : effectiveScope}」HTML 報告
+                    下載「{isGradeView ? "全級（含跨班比較）" : effectiveScope}」HTML 報告
                   </button>
                   {activeBatch && (
                     <button
@@ -1273,7 +1364,7 @@ export default function MathAnalyzer() {
                       className="btn btn-secondary"
                       onClick={() => exportSingleClassJson(activeBatch)}
                     >
-                      💾 匯出「{activeBatch.className}」班級數據 (.json)
+                      匯出「{activeBatch.className}」班級數據 (.json)
                     </button>
                   )}
                   <button
@@ -1281,14 +1372,14 @@ export default function MathAnalyzer() {
                     className="btn btn-secondary"
                     onClick={exportAllClassesJson}
                   >
-                    💾 匯出全部已收錄班級數據 (.json)
+                    匯出全部已收錄班級數據 (.json)
                   </button>
                 </div>
               </div>
             )}
-          </>
+          </section>
         )}
-      </div>
+      </main>
     </div>
   );
 }

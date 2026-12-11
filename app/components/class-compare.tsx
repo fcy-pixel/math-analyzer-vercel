@@ -7,7 +7,7 @@ import {
 } from "recharts";
 import type { ClassAggregated, GradeComparison } from "@/lib/types";
 
-const CLASS_COLORS = ["#667eea", "#43a047", "#f57c00", "#1e88e5", "#ab47bc", "#00897b", "#e53935", "#6d4c41"];
+const CLASS_COLORS = ["#1F205C", "#2563A8", "#1B7A4A", "#C27D16", "#C62828", "#5F697D"];
 
 function rateCellClass(rate: number | null): string {
   if (rate === null) return "cmp-cell-na";
@@ -59,7 +59,7 @@ export function TabClassCompare({
 
   return (
     <div className="card">
-      <h3>各班核心表現對比（共 {classNames.length} 班 · {gradeAgg.total_students} 人）</h3>
+      <h3>各班核心表現對比（共 {classNames.length} 班，{gradeAgg.total_students} 人）</h3>
       <div className="metrics">
         <div className="metric">
           <div className="label">全級平均分</div>
@@ -67,7 +67,7 @@ export function TabClassCompare({
         </div>
         <div className="metric">
           <div className="label">最高平均分班別</div>
-          <div className="value">{topClass ? `${topClass.className} (${topClass.average}%)` : "—"}</div>
+          <div className="value">{topClass ? `${topClass.className} ${topClass.average}%` : "—"}</div>
         </div>
         <div className="metric">
           <div className="label">班際平均分差</div>
@@ -79,7 +79,7 @@ export function TabClassCompare({
         </div>
       </div>
 
-      <div style={{ overflowX: "auto", marginTop: 12 }}>
+      <div style={{ overflowX: "auto", marginTop: 14 }}>
         <table>
           <thead>
             <tr>
@@ -92,7 +92,7 @@ export function TabClassCompare({
               <th>達標 (≥55%)</th>
               <th>需要改善 (&lt;55%)</th>
               <th>弱題數 (&lt;60%)</th>
-              <th>操作</th>
+              <th>詳情</th>
             </tr>
           </thead>
           <tbody>
@@ -104,7 +104,7 @@ export function TabClassCompare({
                   <td><strong>{m.className}</strong></td>
                   <td>{m.validStudents} / {m.totalStudents}</td>
                   <td><strong>{m.average}%</strong></td>
-                  <td style={{ color: diff > 0 ? "var(--green)" : diff < 0 ? "var(--red)" : "var(--fg2)", fontWeight: 600 }}>{diffText}</td>
+                  <td style={{ color: diff > 0 ? "var(--green)" : diff < 0 ? "var(--crimson)" : "var(--ink-secondary)", fontWeight: 600 }}>{diffText}</td>
                   <td>{m.excellentCount} 人 ({m.excellentRate}%)</td>
                   <td>{m.goodOrAboveCount} 人 ({m.goodOrAboveRate}%)</td>
                   <td>{m.passCount} 人 ({m.passRate}%)</td>
@@ -120,8 +120,8 @@ export function TabClassCompare({
             })}
             <tr className="cmp-grade-row">
               <td><strong>全級合計</strong></td>
-              <td><strong>{gradeAgg.valid_students} / {gradeAgg.total_students}</strong></td>
-              <td><strong>{gradeAgg.class_average}%</strong></td>
+              <td>{gradeAgg.valid_students} / {gradeAgg.total_students}</td>
+              <td>{gradeAgg.class_average}%</td>
               <td>—</td>
               <td>{gradeAgg.class_distribution["優秀(≥85%)"] || 0} 人</td>
               <td>{(gradeAgg.class_distribution["優秀(≥85%)"] || 0) + (gradeAgg.class_distribution["良好(70-84%)"] || 0)} 人</td>
@@ -134,17 +134,17 @@ export function TabClassCompare({
         </table>
       </div>
 
-      <div className="two-col" style={{ marginTop: 20 }}>
+      <div className="two-col" style={{ marginTop: 24 }}>
         <div>
-          <h3>各班平均分對比</h3>
-          <ResponsiveContainer width="100%" height={280}>
+          <h3 style={{ marginBottom: 8 }}>各班平均分對比</h3>
+          <ResponsiveContainer width="100%" height={270}>
             <BarChart data={avgChartData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
-              <YAxis domain={[0, 100]} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E6EE" />
+              <XAxis dataKey="name" tick={{ fill: "#4B5568", fontSize: 12 }} />
+              <YAxis domain={[0, 100]} tick={{ fill: "#4B5568", fontSize: 12 }} />
               <Tooltip formatter={(value) => [`${value}%`, "平均分"]} />
-              <ReferenceLine y={gradeAgg.class_average} stroke="#333" strokeDasharray="4 4" label={`全級 ${gradeAgg.class_average}%`} />
-              <Bar dataKey="average" name="平均分 (%)">
+              <ReferenceLine y={gradeAgg.class_average} stroke="#141829" strokeDasharray="4 4" label={{ value: `全級 ${gradeAgg.class_average}%`, fill: "#141829", fontSize: 12 }} />
+              <Bar dataKey="average" name="平均分 (%)" radius={[4, 4, 0, 0]}>
                 {avgChartData.map((entry, idx) => <Cell key={idx} fill={entry.fill} />)}
               </Bar>
             </BarChart>
@@ -152,17 +152,17 @@ export function TabClassCompare({
         </div>
 
         <div>
-          <h3>各課程範疇跨班正確率</h3>
-          <ResponsiveContainer width="100%" height={280}>
+          <h3 style={{ marginBottom: 8 }}>各課程範疇跨班正確率</h3>
+          <ResponsiveContainer width="100%" height={270}>
             <BarChart data={strandChartData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="strand" tick={{ fontSize: 12 }} />
-              <YAxis domain={[0, 100]} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E6EE" />
+              <XAxis dataKey="strand" tick={{ fill: "#4B5568", fontSize: 12 }} />
+              <YAxis domain={[0, 100]} tick={{ fill: "#4B5568", fontSize: 12 }} />
               <Tooltip formatter={(value) => `${value}%`} />
               <Legend />
-              <ReferenceLine y={60} stroke="#e53935" strokeDasharray="3 3" />
+              <ReferenceLine y={60} stroke="#C62828" strokeDasharray="3 3" />
               {classNames.map((cls, idx) => (
-                <Bar key={cls} dataKey={cls} fill={CLASS_COLORS[idx % CLASS_COLORS.length]} />
+                <Bar key={cls} dataKey={cls} fill={CLASS_COLORS[idx % CLASS_COLORS.length]} radius={[3, 3, 0, 0]} />
               ))}
             </BarChart>
           </ResponsiveContainer>
@@ -170,7 +170,7 @@ export function TabClassCompare({
       </div>
 
       {strandRows.length > 0 && (
-        <div style={{ marginTop: 20 }}>
+        <div style={{ marginTop: 24 }}>
           <h3>各課程範疇跨班對照表</h3>
           <div style={{ overflowX: "auto" }}>
             <table>
@@ -203,35 +203,23 @@ export function TabClassCompare({
       )}
 
       {questionRows.length > 0 && (
-        <div style={{ marginTop: 24 }}>
+        <div style={{ marginTop: 26 }}>
           <div className="cmp-section-head">
             <div>
               <h3>逐題跨班正確率矩陣（共 {questionRows.length} 題）</h3>
-              <p style={{ fontSize: "0.82rem", color: "var(--fg2)" }}>
-                綠色 ≥70% · 黃色 55–69% · 紅色 &lt;55%。可快速辨別全級共性弱點與班際差異題目。
+              <p className="section-desc">
+                綠色為 70% 或以上，琥珀色為 55% 至 69%，紅色為低於 55%。
               </p>
             </div>
-            <div className="cmp-filter-group">
-              <button
-                type="button"
-                className={`btn btn-sm ${questionFilter === "all" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setQuestionFilter("all")}
-              >
+            <div className="segmented" role="group" aria-label="篩選題目">
+              <button type="button" aria-pressed={questionFilter === "all"} onClick={() => setQuestionFilter("all")}>
                 全部題目 ({questionRows.length})
               </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${questionFilter === "weak" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setQuestionFilter("weak")}
-              >
+              <button type="button" aria-pressed={questionFilter === "weak"} onClick={() => setQuestionFilter("weak")}>
                 全級弱題 ({commonWeakCount})
               </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${questionFilter === "gap" ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setQuestionFilter("gap")}
-              >
-                班差 ≥25% ({gapCount})
+              <button type="button" aria-pressed={questionFilter === "gap"} onClick={() => setQuestionFilter("gap")}>
+                班差顯著 ({gapCount})
               </button>
             </div>
           </div>
@@ -246,7 +234,7 @@ export function TabClassCompare({
                   <th>全級</th>
                   {classNames.map(cls => <th key={cls}>{cls}</th>)}
                   <th>班差</th>
-                  <th>標記</th>
+                  <th>分析標記</th>
                 </tr>
               </thead>
               <tbody>
@@ -266,15 +254,15 @@ export function TabClassCompare({
                     })}
                     <td><strong>{q.spread}%</strong></td>
                     <td>
-                      {q.isCommonWeak && <span className="cmp-badge cmp-badge-weak">全級弱題</span>}
-                      {q.isClassGap && <span className="cmp-badge cmp-badge-gap">班差顯著</span>}
-                      {!q.isCommonWeak && !q.isClassGap && <span style={{ color: "var(--fg2)" }}>—</span>}
+                      {q.isCommonWeak && <span className="table-flag table-flag-weak">全級弱題</span>}
+                      {q.isClassGap && <span className="table-flag table-flag-gap">班差顯著</span>}
+                      {!q.isCommonWeak && !q.isClassGap && <span style={{ color: "var(--ink-muted)" }}>—</span>}
                     </td>
                   </tr>
                 ))}
                 {!filteredQuestions.length && (
                   <tr>
-                    <td colSpan={6 + classNames.length} style={{ textAlign: "center", color: "var(--fg2)", padding: 16 }}>
+                    <td colSpan={6 + classNames.length} style={{ textAlign: "center", color: "var(--ink-secondary)", padding: 18 }}>
                       沒有符合篩選條件的題目。
                     </td>
                   </tr>

@@ -23,7 +23,7 @@ interface AuthInfo {
   name: string;
   picture: string;
   hd: string;
-  exp: number; // expiry epoch ms
+  exp: number;
 }
 
 function parseJwt(token: string): any {
@@ -48,9 +48,10 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [scriptLoaded, setScriptLoaded] = useState(false);
 
-  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "623198168089-oht8mb2d4pi444g4imks1ncn1sdgkg44.apps.googleusercontent.com";
+  const clientId =
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+    "623198168089-oht8mb2d4pi444g4imks1ncn1sdgkg44.apps.googleusercontent.com";
 
-  // 1) 啟動：讀取 localStorage 已存的登入
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -66,7 +67,6 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     setReady(true);
   }, []);
 
-  // 2) 動態載入 GIS script
   useEffect(() => {
     if (auth || !ready) return;
     if (document.getElementById("gis-script")) {
@@ -82,22 +82,19 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     document.body.appendChild(s);
   }, [auth, ready]);
 
-  // 3) 處理 Google 回傳
   const handleCredential = useCallback((resp: any) => {
     const payload = parseJwt(resp.credential);
     if (!payload) {
-      setError("登入回應無效，請再試一次");
+      setError("登入回應無效，請再試一次。");
       return;
     }
     const hd = payload.hd || (payload.email || "").split("@")[1];
     if (hd !== ALLOWED_DOMAIN) {
-      setError(
-        `此網站只開放給 @${ALLOWED_DOMAIN} 帳號使用。\n你登入的是：${payload.email || "(未知)"}`
-      );
+      setError(`此系統只供 @${ALLOWED_DOMAIN} 教師帳號使用。目前帳號：${payload.email || "未知"}`);
       return;
     }
     if (payload.email_verified === false) {
-      setError("Google 帳號電郵尚未驗證，無法登入");
+      setError("Google 帳號電郵尚未驗證，無法登入。");
       return;
     }
     const info: AuthInfo = {
@@ -107,9 +104,6 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       hd,
       exp: Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000,
     };
-    // Exchange the Google token for a server session cookie so the API routes
-    // can verify the caller. The cookie is set HttpOnly by the server; we only
-    // gate the UI once the server confirms (or auth enforcement is off).
     fetch("/api/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -118,17 +112,16 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
         if (!r.ok) {
-          setError(data.error || "伺服器登入驗證失敗，請再試一次");
+          setError(data.error || "伺服器登入驗證失敗，請再試一次。");
           return;
         }
         localStorage.setItem(STORAGE_KEY, JSON.stringify(info));
         setAuth(info);
         setError(null);
       })
-      .catch(() => setError("無法連接伺服器進行登入驗證，請檢查網絡後再試"));
+      .catch(() => setError("無法連接伺服器進行登入驗證，請檢查網絡後再試。"));
   }, []);
 
-  // 4) GIS 初始化按鈕
   useEffect(() => {
     if (auth) return;
     if (!scriptLoaded || !clientId) return;
@@ -137,7 +130,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     window.google.accounts.id.initialize({
       client_id: clientId,
       callback: handleCredential,
-      hd: ALLOWED_DOMAIN, // 提示 Google 限定此 hosted domain
+      hd: ALLOWED_DOMAIN,
       auto_select: true,
       cancel_on_tap_outside: false,
       ux_mode: "popup",
@@ -147,15 +140,14 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     if (btn) {
       btn.innerHTML = "";
       window.google.accounts.id.renderButton(btn, {
-        theme: "filled_blue",
+        theme: "outline",
         size: "large",
         text: "signin_with",
-        shape: "pill",
+        shape: "rectangular",
         logo_alignment: "left",
-        width: 280,
+        width: 300,
       });
     }
-    // One Tap 提示
     try {
       window.google.accounts.id.prompt();
     } catch {}
@@ -165,7 +157,6 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     setAuth(null);
     setError(null);
-    // Clear the server session cookie too.
     fetch("/api/auth", { method: "DELETE" }).catch(() => {});
     try {
       window.google?.accounts?.id?.disableAutoSelect();
@@ -174,66 +165,18 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (!ready) return null;
 
-  // ===== 已登入：顯示主內容 + 右上角小頭像 =====
   if (auth) {
     return (
       <>
-        <div
-          style={{
-            position: "fixed",
-            top: 10,
-            right: 12,
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            background: "rgba(255,255,255,.92)",
-            backdropFilter: "blur(8px)",
-            border: "1px solid #e5e7eb",
-            borderRadius: 9999,
-            padding: "4px 10px 4px 4px",
-            boxShadow: "0 2px 6px rgba(0,0,0,.08)",
-            fontSize: 12,
-          }}
-        >
+        <div className="account-bar">
           {auth.picture ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={auth.picture}
-              alt=""
-              referrerPolicy="no-referrer"
-              style={{ width: 26, height: 26, borderRadius: "50%" }}
-            />
+            <img src={auth.picture} alt="" referrerPolicy="no-referrer" className="account-avatar" />
           ) : (
-            <div
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: "50%",
-                background: "#4f46e5",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                fontWeight: 700,
-              }}
-            >
-              {auth.name.charAt(0)}
-            </div>
+            <div className="account-avatar-fallback">{auth.name.charAt(0)}</div>
           )}
-          <span style={{ color: "#374151", fontWeight: 500 }}>{auth.email}</span>
-          <button
-            onClick={signOut}
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "#6b7280",
-              cursor: "pointer",
-              fontSize: 12,
-              padding: "2px 6px",
-              borderRadius: 6,
-            }}
-            title="登出"
-          >
+          <span className="account-email">{auth.email}</span>
+          <button type="button" onClick={signOut} className="account-signout" title="登出">
             登出
           </button>
         </div>
@@ -242,137 +185,65 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // ===== 未登入：顯示登入頁 =====
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-        background:
-          "radial-gradient(900px 500px at -10% -10%, #eef2ff 0%, transparent 60%),radial-gradient(800px 500px at 110% -10%, #faf5ff 0%, transparent 60%),#f7f8fc",
-        fontFamily:
-          "'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif",
-      }}
-    >
-      <div
-        style={{
-          background: "#fff",
-          borderRadius: 20,
-          boxShadow: "0 20px 50px -20px rgba(15,23,42,.25)",
-          padding: "36px 32px",
-          maxWidth: 420,
-          width: "100%",
-          textAlign: "center",
-        }}
-      >
-        <div
-          style={{
-            width: 64,
-            height: 64,
-            margin: "0 auto 14px",
-            borderRadius: 18,
-            background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
-            display: "grid",
-            placeItems: "center",
-            color: "#fff",
-            fontSize: 28,
-            boxShadow: "0 10px 24px -8px rgba(99,102,241,.55)",
-          }}
-        >
-          �
+    <main className="auth-page">
+      <section className="auth-visual-pane" aria-label="系統簡介">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/auth-visual.jpg" alt="" className="auth-visual-bg" />
+        <div className="auth-visual-scrim" aria-hidden="true" />
+        <div className="auth-visual-top">
+          <div className="auth-visual-brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="中華基督教會基慈小學校徽" />
+            <span className="auth-visual-school">中華基督教會基慈小學</span>
+          </div>
+          <h2>數學表現分析系統</h2>
+          <p>識別老師紅筆批改與學生錯因，整合班級與全級數據，支援精準補救教學。</p>
         </div>
-        <h1
-          style={{
-            fontSize: 22,
-            fontWeight: 800,
-            color: "#0f172a",
-            marginBottom: 6,
-          }}
-        >
-          中華基督教會基慈小學
-        </h1>
-        <p style={{ color: "#475569", marginBottom: 4 }}>數學學生表現分析系統</p>
-        <p style={{ color: "#94a3b8", fontSize: 13, marginBottom: 22 }}>
-          請使用 <b style={{ color: "#4f46e5" }}>@{ALLOWED_DOMAIN}</b>{" "}
-          帳號登入
-        </p>
+      </section>
 
-        {!clientId ? (
-          <div
-            style={{
-              background: "#fef2f2",
-              border: "1px solid #fecaca",
-              color: "#b91c1c",
-              padding: 12,
-              borderRadius: 10,
-              fontSize: 13,
-              textAlign: "left",
-            }}
-          >
-            ⚠️ 尚未設定 <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>。
-            <br />
-            請在 Vercel/Cloudflare 環境變數加入 Google OAuth Client ID 並重新部署。
-          </div>
-        ) : (
-          <div style={{ display: "flex", justifyContent: "center" }}>
-            <div id="gis-btn" />
-          </div>
-        )}
+      <section className="auth-form-pane">
+        <div className="auth-form-card">
+          <h1>教師帳號登入</h1>
+          <p className="auth-form-desc">
+            請使用 <span className="auth-domain">@{ALLOWED_DOMAIN}</span> 學校 Google 帳號進入批改與分析工作台。
+          </p>
 
-        {error && (
-          <div
-            style={{
-              marginTop: 18,
-              background: "#fff7ed",
-              border: "1px solid #fed7aa",
-              color: "#9a3412",
-              padding: 12,
-              borderRadius: 10,
-              fontSize: 13,
-              whiteSpace: "pre-line",
-              textAlign: "left",
-            }}
-          >
-            {error}
-            <div style={{ marginTop: 8 }}>
+          {!clientId ? (
+            <div className="error-box">
+              尚未設定 <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>，請於環境變數補齊後重新部署。
+            </div>
+          ) : (
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <div id="gis-btn" />
+            </div>
+          )}
+
+          {error && (
+            <div className="warn-box" style={{ marginTop: 18 }}>
+              <div>{error}</div>
               <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: 10 }}
                 onClick={() => {
                   setError(null);
                   try {
                     window.google?.accounts?.id?.disableAutoSelect();
                   } catch {}
                 }}
-                style={{
-                  background: "#fff",
-                  border: "1px solid #fdba74",
-                  color: "#9a3412",
-                  padding: "4px 10px",
-                  borderRadius: 6,
-                  cursor: "pointer",
-                  fontSize: 12,
-                }}
               >
-                重新登入
+                重新嘗試登入
               </button>
             </div>
-          </div>
-        )}
+          )}
 
-        <p
-          style={{
-            color: "#94a3b8",
-            fontSize: 11,
-            marginTop: 22,
-            lineHeight: 1.6,
-          }}
-        >
-          登入後 30 天內不需重新驗證
-          <br />
-          系統只讀取你的姓名與電郵，不會寫入 Google 帳號
-        </p>
-      </div>
-    </div>
+          <div className="auth-divider" />
+          <p className="auth-footnote">
+            登入後 30 日內免重新驗證。系統只讀取教師姓名與學校電郵，不會修改任何 Google 帳號資料。
+          </p>
+        </div>
+      </section>
+    </main>
   );
 }
