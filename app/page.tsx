@@ -861,14 +861,14 @@ export default function MathAnalyzer() {
         <div className="workspace-grid">
           {/* Primary Left Sheet: Upload + Config + Run */}
           <section className="sheet" aria-label="試卷上傳與設定">
-            <div className="sheet-section">
-              <div className="section-header">
-                <div>
-                  <h2>上傳試卷與共用答案鍵</h2>
-                  <p className="section-desc">同一年級只需上傳並分析一次答案鍵，之後逐班上傳學生試卷 PDF 即可。</p>
-                </div>
+            <div className="sheet-top-banner">
+              <div>
+                <h2>上傳試卷與共用答案鍵</h2>
+                <p className="section-desc">同一年級只需分析一次答案鍵，之後逐班上傳學生試卷 PDF 即可。</p>
               </div>
+            </div>
 
+            <div className="sheet-section">
               <div className="two-col">
                 <div>
                   <div className="upload-field-label">
@@ -876,7 +876,7 @@ export default function MathAnalyzer() {
                     <small>必填，同級只須分析一次</small>
                   </div>
                   <div
-                    className={`upload-zone ${answerKeyFile ? "has-file" : ""}`}
+                    className={`upload-zone upload-zone-key ${answerKeyFile ? "has-file" : ""}`}
                     onClick={() => answerKeyRef.current?.click()}
                   >
                     <input
@@ -917,7 +917,7 @@ export default function MathAnalyzer() {
                     <small>建議彩色掃描</small>
                   </div>
                   <div
-                    className={`upload-zone ${studentPdf ? "has-file" : ""}`}
+                    className={`upload-zone upload-zone-pdf ${studentPdf ? "has-file" : ""}`}
                     onClick={() => studentPdfRef.current?.click()}
                   >
                     <input
@@ -983,10 +983,11 @@ export default function MathAnalyzer() {
                   <label htmlFor="class-name-input">班別</label>
                   <div className="class-input-combo">
                     <div className="segmented segmented-full" role="group" aria-label="快捷班別選擇">
-                      {quickClassOptions.map(opt => (
+                      {quickClassOptions.map((opt, idx) => (
                         <button
                           key={opt}
                           type="button"
+                          className={`tone-${idx % 4}`}
                           aria-pressed={className.trim() === opt}
                           onClick={() => setClassName(opt)}
                         >
@@ -1020,6 +1021,7 @@ export default function MathAnalyzer() {
                 <div className="segmented segmented-full" role="group" aria-label="試卷批改模式">
                   <button
                     type="button"
+                    className="mode-red"
                     aria-pressed={markingMode === "teacher_marked"}
                     onClick={() => setMarkingMode("teacher_marked")}
                   >
@@ -1027,6 +1029,7 @@ export default function MathAnalyzer() {
                   </button>
                   <button
                     type="button"
+                    className="mode-ai"
                     aria-pressed={markingMode === "ai_grade"}
                     onClick={() => setMarkingMode("ai_grade")}
                   >
@@ -1066,7 +1069,7 @@ export default function MathAnalyzer() {
                 )}
                 <button
                   type="button"
-                  className="btn btn-primary btn-lg"
+                  className="btn btn-crimson btn-lg"
                   disabled={!studentPdf || !answerKeyFile || analyzing || publishingReport}
                   onClick={runAnalysis}
                 >
@@ -1082,16 +1085,16 @@ export default function MathAnalyzer() {
 
           {/* Right Rail: Class Ledger & JSON Merge */}
           <aside className="sheet ledger-sheet" aria-label="已收錄班別與數據合併">
+            <div className="sheet-top-banner-navy">
+              <h2>已收錄班別（{classBatches.length}）</h2>
+              {classBatches.length > 0 && (
+                <button type="button" className="btn btn-danger-ghost btn-sm" onClick={clearAllBatches}>
+                  清空全部
+                </button>
+              )}
+            </div>
             <div className="sheet-section">
-              <div className="section-header" style={{ marginBottom: 8 }}>
-                <h2>已收錄班別（{classBatches.length}）</h2>
-                {classBatches.length > 0 && (
-                  <button type="button" className="btn btn-danger-ghost btn-sm" onClick={clearAllBatches}>
-                    清空全部
-                  </button>
-                )}
-              </div>
-              <p className="section-desc">
+              <p className="section-desc" style={{ marginTop: 0 }}>
                 逐班批改自動收錄於此，或由各班科任老師各自匯出 JSON 後一次多選合併成全級數據。
               </p>
 
@@ -1102,12 +1105,12 @@ export default function MathAnalyzer() {
               )}
 
               {classBatches.length > 0 && gradeSummary ? (
-                <div className="ledger-list" style={{ marginTop: 10 }}>
-                  {classBatches.map(batch => {
+                <div className="ledger-list" style={{ marginTop: 12 }}>
+                  {classBatches.map((batch, idx) => {
                     const agg = gradeSummary.byClass[batch.className];
                     const isSelected = !isGradeView && effectiveScope === batch.className;
                     return (
-                      <div key={batch.className} className={`ledger-row ${isSelected ? "is-active" : ""}`}>
+                      <div key={batch.className} className={`ledger-row tone-${idx % 4} ${isSelected ? "is-active" : ""}`}>
                         <div className="ledger-row-main" onClick={() => setActiveScope(batch.className)}>
                           <div className="ledger-row-title">
                             <strong>{batch.className}</strong>

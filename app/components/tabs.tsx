@@ -86,7 +86,7 @@ export function TabOverview({
                 <PolarGrid stroke="#D9DFE9" />
                 <PolarAngleAxis dataKey="name" tick={{ fontSize: 12, fill: "#4B5568" }} />
                 <PolarRadiusAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "#5F697D" }} />
-                <Radar dataKey="value" stroke="#1F205C" fill="#1F205C" fillOpacity={0.2} />
+                <Radar dataKey="value" stroke="#2563EB" fill="#2563EB" fillOpacity={0.24} />
               </RadarChart>
             </ResponsiveContainer>
           ) : (
@@ -97,7 +97,7 @@ export function TabOverview({
                 <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: "#4B5568" }} />
                 <Tooltip />
                 <ReferenceLine y={60} stroke="#C62828" strokeDasharray="3 3" label="60%" />
-                <Bar dataKey="value" name="正確率 (%)" fill="#1F205C" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="value" name="正確率 (%)" fill="#2563EB" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -158,7 +158,7 @@ export function TabRanking({ agg, scopeText = "全班", showClass = false }: { a
           <Tooltip formatter={(value) => [`${value}%`, "得分率"]} />
           <ReferenceLine x={60} stroke="#C62828" strokeDasharray="3 3" />
           <ReferenceLine x={agg.class_average} stroke="#1F205C" strokeDasharray="4 4" />
-          <Bar dataKey="value" name="得分率 (%)" fill="#1F205C" radius={[0, 3, 3, 0]} />
+          <Bar dataKey="value" name="得分率 (%)" fill="#2563EB" radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -324,7 +324,7 @@ export function TabQuestionStats({ agg, scopeText = "全班" }: { agg: ClassAggr
           <ReferenceLine y={60} stroke="#C62828" strokeDasharray="3 3" label={{ value: "60% 基準", fill: "#C62828", fontSize: 12 }} />
           <Bar dataKey="value" name="正確率 (%)" radius={[4, 4, 0, 0]}>
             {barData.map((entry, i) => (
-              <Cell key={i} fill={entry.value < 40 ? "#C62828" : entry.value < 60 ? "#C27D16" : "#1B7A4A"} />
+              <Cell key={i} fill={entry.value < 40 ? "#D63031" : entry.value < 60 ? "#F59E0B" : "#059669"} />
             ))}
           </Bar>
         </BarChart>
@@ -456,7 +456,7 @@ export function TabWeakDiagnosis({
                 <Tooltip formatter={(value) => [`${value}%`, "正確率"]} />
                 <ReferenceLine y={60} stroke="#C62828" strokeDasharray="3 3" />
                 <Bar dataKey="value" name="正確率 (%)" radius={[4, 4, 0, 0]}>
-                  {barData.map((e, i) => <Cell key={i} fill={e.value < 40 ? "#C62828" : "#C27D16"} />)}
+                  {barData.map((e, i) => <Cell key={i} fill={e.value < 40 ? "#D63031" : "#F59E0B"} />)}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>

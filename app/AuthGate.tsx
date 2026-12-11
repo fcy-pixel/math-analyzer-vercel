@@ -204,44 +204,48 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
       <section className="auth-form-pane">
         <div className="auth-form-card">
-          <h1>教師帳號登入</h1>
-          <p className="auth-form-desc">
-            請使用 <span className="auth-domain">@{ALLOWED_DOMAIN}</span> 學校 Google 帳號進入批改與分析工作台。
-          </p>
+          <div className="auth-form-header">
+            <h1>教師帳號登入</h1>
+          </div>
+          <div className="auth-form-body">
+            <p className="auth-form-desc">
+              請使用 <span className="auth-domain">@{ALLOWED_DOMAIN}</span> 學校 Google 帳號進入批改與分析工作台。
+            </p>
 
-          {!clientId ? (
-            <div className="error-box">
-              尚未設定 <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>，請於環境變數補齊後重新部署。
-            </div>
-          ) : (
-            <div style={{ display: "flex", justifyContent: "center" }}>
-              <div id="gis-btn" />
-            </div>
-          )}
+            {!clientId ? (
+              <div className="error-box">
+                尚未設定 <code>NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>，請於環境變數補齊後重新部署。
+              </div>
+            ) : (
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <div id="gis-btn" />
+              </div>
+            )}
 
-          {error && (
-            <div className="warn-box" style={{ marginTop: 18 }}>
-              <div>{error}</div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ marginTop: 10 }}
-                onClick={() => {
-                  setError(null);
-                  try {
-                    window.google?.accounts?.id?.disableAutoSelect();
-                  } catch {}
-                }}
-              >
-                重新嘗試登入
-              </button>
-            </div>
-          )}
+            {error && (
+              <div className="warn-box" style={{ marginTop: 18 }}>
+                <div>{error}</div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ marginTop: 10 }}
+                  onClick={() => {
+                    setError(null);
+                    try {
+                      window.google?.accounts?.id?.disableAutoSelect();
+                    } catch {}
+                  }}
+                >
+                  重新嘗試登入
+                </button>
+              </div>
+            )}
 
-          <div className="auth-divider" />
-          <p className="auth-footnote">
-            登入後 30 日內免重新驗證。系統只讀取教師姓名與學校電郵，不會修改任何 Google 帳號資料。
-          </p>
+            <div className="auth-divider" />
+            <p className="auth-footnote">
+              登入後 30 日內免重新驗證。系統只讀取教師姓名與學校電郵，不會修改任何 Google 帳號資料。
+            </p>
+          </div>
         </div>
       </section>
     </main>

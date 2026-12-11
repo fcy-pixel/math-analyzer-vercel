@@ -28,11 +28,11 @@ export function levelClass(pct: number): "excellent" | "good" | "average" | "wea
 
 /** Colour per distribution bucket, keyed by the level label. */
 export const LEVEL_COLORS: Record<string, string> = {
-  [LEVEL_EXCELLENT]: "#1B7A4A",
-  [LEVEL_GOOD]: "#235390",
-  [LEVEL_AVERAGE]: "#C27D16",
-  [LEVEL_WEAK]: "#C62828",
+  [LEVEL_EXCELLENT]: "#059669",
+  [LEVEL_GOOD]: "#2563EB",
+  [LEVEL_AVERAGE]: "#F59E0B",
+  [LEVEL_WEAK]: "#D63031",
 };
 
 /** Palette for course-strand series. */
-export const STRAND_COLORS = ["#1F205C", "#2563A8", "#1B7A4A", "#C27D16", "#C62828", "#6B7280"];
+export const STRAND_COLORS = ["#2563EB", "#059669", "#F59E0B", "#E11D48", "#0D9488", "#1D2263"];

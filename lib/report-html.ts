@@ -437,17 +437,17 @@ export function buildClassReportHtml(
 <style>
   @page { size: A4; margin: 14mm; }
   :root {
-    --accent: #1F205C;
-    --accent2: #C62828;
-    --green: #1B7A4A;
-    --blue: #235390;
-    --yellow: #C27D16;
-    --red: #C62828;
-    --fg: #141829;
-    --fg2: #525B70;
-    --border: #D9DFE9;
+    --accent: #1D2263;
+    --accent2: #D63031;
+    --green: #059669;
+    --blue: #2563EB;
+    --yellow: #F59E0B;
+    --red: #D63031;
+    --fg: #141A33;
+    --fg2: #43506B;
+    --border: #D2DCF0;
     --card: #ffffff;
-    --bg: #F5F6FA;
+    --bg: #EEF2FA;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
@@ -461,20 +461,19 @@ export function buildClassReportHtml(
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
   /* Hero */
   .hero {
-    background: #ffffff;
-    color: var(--fg);
-    padding: 32px 28px 26px;
-    border-top: 4px solid var(--accent2);
-    border-bottom: 1px solid var(--border);
+    background: var(--accent);
+    color: #ffffff;
+    padding: 30px 28px 24px;
+    border-bottom: 5px solid var(--yellow);
     margin-bottom: 20px;
     position: relative;
   }
   .hero-inner { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 0 20px; }
-  .hero h1 { font-size: 1.75rem; margin-bottom: 8px; letter-spacing: -0.02em; color: var(--accent); }
-  .hero .meta { font-size: 0.92rem; color: var(--fg2); }
+  .hero h1 { font-size: 1.75rem; margin-bottom: 8px; letter-spacing: -0.01em; color: #ffffff; }
+  .hero .meta { font-size: 0.92rem; color: rgba(255,255,255,0.88); }
   .hero .meta .pill {
-    display: inline-block; background: #ECEEF8; color: var(--accent);
-    padding: 2px 10px; border-radius: 4px; margin-right: 8px; font-weight: 600;
+    display: inline-block; background: rgba(255,255,255,0.18); color: #ffffff;
+    padding: 2px 10px; border-radius: 5px; margin-right: 8px; font-weight: 700;
   }
   /* TOC */
   .toc {
@@ -549,11 +548,9 @@ export function buildClassReportHtml(
   /* Tables */
   table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
   thead th {
-    background: #EDF0F6;
-    color: var(--fg); padding: 10px 12px;
+    background: var(--accent);
+    color: #ffffff; padding: 10px 12px;
     text-align: left; font-weight: 600; font-size: 0.85rem;
-    border-top: 1px solid var(--border);
-    border-bottom: 1.5px solid #BAC3D4;
   }
   thead th:first-child { border-top-left-radius: 8px; }
   thead th:last-child { border-top-right-radius: 8px; }

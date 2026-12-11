@@ -7,7 +7,7 @@ import {
 } from "recharts";
 import type { ClassAggregated, GradeComparison } from "@/lib/types";
 
-const CLASS_COLORS = ["#1F205C", "#2563A8", "#1B7A4A", "#C27D16", "#C62828", "#5F697D"];
+const CLASS_COLORS = ["#2563EB", "#059669", "#D63031", "#F59E0B", "#0D9488", "#1D2263"];
 
 function rateCellClass(rate: number | null): string {
   if (rate === null) return "cmp-cell-na";
