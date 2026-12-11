@@ -55,7 +55,6 @@ import {
   TabPractice,
 } from "@/app/components/tabs";
 import { TabClassCompare } from "@/app/components/class-compare";
-import { CloudHub } from "@/app/components/cloud-hub";
 import { AdminLoginModal } from "@/app/components/admin-modal";
 
 const DEFAULT_TEXT_MODEL = "qwen-max";
@@ -321,10 +320,7 @@ export default function MathAnalyzer() {
     setImportNotice(null);
     if (answerKeyRef.current) answerKeyRef.current.value = "";
     if (studentPdfRef.current) studentPdfRef.current.value = "";
-    setCloudNotice({
-      type: "info",
-      text: "已切換至「新評估」模式。上傳並解析答案鍵後，可一鍵發布共用答案鍵至雲端供全校老師使用。",
-    });
+    setCloudNotice(null);
   }
 
   async function deleteCloudAssessment(item: CloudAssessmentSummary) {
@@ -1316,21 +1312,6 @@ export default function MathAnalyzer() {
       />
 
       <main className="container">
-        {/* Shared Cloud Assessment Hub */}
-        <CloudHub
-          available={cloudAvailable}
-          loading={cloudLoading}
-          syncing={cloudSyncing}
-          isAdmin={isAdmin}
-          assessments={cloudAssessments}
-          activeCloudId={activeCloudId}
-          notice={cloudNotice}
-          onRefresh={() => void fetchCloudList()}
-          onSelect={id => void loadCloudAssessment(id)}
-          onNewAssessment={startNewCloudAssessment}
-          onDelete={item => void deleteCloudAssessment(item)}
-        />
-
         {/* Asymmetric Two-Column Workbench */}
         <div className="workspace-grid">
           {/* Primary Left Sheet: Upload + Config + Run */}
@@ -1625,22 +1606,68 @@ export default function MathAnalyzer() {
             </div>
           </section>
 
-          {/* Right Rail: Class Ledger & JSON Merge */}
-          <aside className="sheet ledger-sheet" aria-label="已收錄班別與數據合併">
+          {/* Right Rail: Class Ledger & Cloud Switcher */}
+          <aside className="sheet ledger-sheet" aria-label="已收錄班別與雲端紀錄">
             <div className="sheet-top-banner-navy">
               <h2>已收錄班別（{classBatches.length}）</h2>
-              {classBatches.length > 0 && (
-                <button type="button" className="btn btn-danger-ghost btn-sm" onClick={clearAllBatches}>
-                  {activeCloudId ? "切換新評估" : "清空全部"}
-                </button>
-              )}
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {cloudAvailable && cloudAssessments.length > 0 && (
+                  <button type="button" className="btn btn-danger-ghost btn-sm" style={{ color: "#FDE68A" }} disabled={cloudLoading || cloudSyncing} onClick={() => void fetchCloudList()}>
+                    {cloudLoading || cloudSyncing ? "同步中…" : "重新整理"}
+                  </button>
+                )}
+                {classBatches.length > 0 && (
+                  <button type="button" className="btn btn-danger-ghost btn-sm" onClick={clearAllBatches}>
+                    {activeCloudId ? "新評估" : "清空"}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="sheet-section">
-              <p className="section-desc" style={{ marginTop: 0 }}>
-                {activeCloudId
-                  ? "此清單已連接雲端評估，任何班別批改完成均會自動儲存並供全校老師即時查看。"
-                  : "逐班批改將自動收錄並同步至雲端；亦支援 JSON 離線備份及多檔合併。"}
-              </p>
+              {cloudAvailable && cloudAssessments.length > 0 && (
+                <div className="form-group" style={{ marginBottom: 12 }}>
+                  <label htmlFor="cloud-assessment-select">已儲存評估（全校同步）</label>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <select
+                      id="cloud-assessment-select"
+                      style={{ flex: 1, minWidth: 0 }}
+                      value={activeCloudId || "__new__"}
+                      disabled={cloudSyncing}
+                      onChange={e => {
+                        const val = e.target.value;
+                        if (val === "__new__") startNewCloudAssessment();
+                        else void loadCloudAssessment(val);
+                      }}
+                    >
+                      {cloudAssessments.map(item => (
+                        <option key={item.id} value={item.id}>
+                          {item.grade} {item.title}（{item.classes.length}班 · {item.totalStudents}人）
+                        </option>
+                      ))}
+                      <option value="__new__">+ 建立新評估</option>
+                    </select>
+                    {isAdmin && activeCloudId && (
+                      <button
+                        type="button"
+                        className="btn btn-danger-ghost btn-sm"
+                        disabled={cloudSyncing}
+                        onClick={() => {
+                          const target = cloudAssessments.find(a => a.id === activeCloudId);
+                          if (target) void deleteCloudAssessment(target);
+                        }}
+                      >
+                        刪除
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {cloudNotice && (
+                <div className={cloudNotice.type === "error" ? "error-box" : cloudNotice.type === "info" ? "info-box" : "success-box"}>
+                  {cloudNotice.text}
+                </div>
+              )}
 
               {importNotice && (
                 <div className={importNotice.type === "error" ? "error-box" : "success-box"}>
@@ -1681,7 +1708,7 @@ export default function MathAnalyzer() {
                 </div>
               ) : (
                 <div className="ledger-empty">
-                  尚未收錄任何班級。完成第一班批改，或於上方雲端評估庫載入已儲存的評估，即可查看分班與全級報表。
+                  尚未收錄任何班級。批改完成後會自動儲存並同步，全校老師開頁即可查看分班與全級報表。
                 </div>
               )}
 
