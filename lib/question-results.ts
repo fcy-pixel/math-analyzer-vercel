@@ -47,14 +47,6 @@ export function compareFinalAnswers(student: unknown, expected: unknown): boolea
   return left.reduced ? true : undefined;
 }
 
-export function normalizeTeacherPenMark(value: unknown): "tick" | "cross" | "partial" | "none" {
-  const raw = String(value ?? "").trim().toLowerCase();
-  if (raw === "tick" || raw === "✓" || raw === "✔" || raw === "correct" || raw === "對" || raw === "剔") return "tick";
-  if (raw === "cross" || raw === "✗" || raw === "✘" || raw === "×" || raw === "x" || raw === "wrong" || raw === "錯" || raw === "交叉") return "cross";
-  if (raw === "partial" || raw === "half" || raw === "半剔" || raw === "部分分") return "partial";
-  return "none";
-}
-
 export function mergeQuestionResults(questions: Record<string, unknown>[]) {
   const byRef = new Map<string, Record<string, unknown>>();
   for (const question of questions) {
@@ -67,16 +59,6 @@ export function mergeQuestionResults(questions: Record<string, unknown>[]) {
     }
     if (previous.error_type === "辨識不一致") continue;
     if (question.error_type === "辨識不一致") {
-      byRef.set(ref, question);
-      continue;
-    }
-    const prevMark = normalizeTeacherPenMark(previous.teacher_mark);
-    const nextMark = normalizeTeacherPenMark(question.teacher_mark);
-    if (prevMark !== "none" && nextMark !== "none" && prevMark !== nextMark) {
-      byRef.set(ref, { ...previous, error_type: "辨識不一致" });
-      continue;
-    }
-    if (prevMark === "none" && nextMark !== "none") {
       byRef.set(ref, question);
       continue;
     }
@@ -109,12 +91,10 @@ export function partitionQuestionResults(answerKey: AnswerKeyQuestion[], questio
     const extractedAnswer = cleanAnswer(question?.student_answer);
     const reportedPossible = Number(question?.marks_possible);
     const marksPossible = expected.marks ?? (Number.isFinite(reportedPossible) && reportedPossible > 0 ? reportedPossible : 1);
-    const penMark = normalizeTeacherPenMark(question?.teacher_mark);
-    const hasTeacherPenMark = penMark === "tick" || penMark === "cross" || penMark === "partial";
     let reason = "";
     if (!question) reason = "AI 未能找到這一題";
     else if (question.error_type === "辨識不一致") reason = "AI 辨識結果不一致";
-    else if (!hasTeacherPenMark && (question.error_type === "未能辨識" || (!extractedAnswer && question.error_type !== "未作答"))) reason = "看不清學生作答";
+    else if (question.error_type === "未能辨識" || (!extractedAnswer && question.error_type !== "未作答")) reason = "看不清學生作答";
     else if (typeof question.marks_awarded !== "number" || !Number.isFinite(question.marks_awarded) || question.marks_awarded < 0 || question.marks_awarded > marksPossible) reason = "得分資料有誤";
 
     if (reason) {

@@ -1255,7 +1255,7 @@ export default function MathAnalyzer() {
             <img src="/logo.png" alt="中華基督教會基慈小學校徽" className="masthead-crest" />
             <div className="masthead-titles">
               <h1>中華基督教會基慈小學 數學表現分析系統</h1>
-              <p className="masthead-subtitle">全校雲端協作、分班紅筆識別與全級跨班弱點診斷工作台</p>
+              <p className="masthead-subtitle">全校雲端協作、自動避開紅筆干擾與全級跨班弱點診斷工作台</p>
             </div>
           </div>
           <div className="masthead-meta">
@@ -1506,15 +1506,15 @@ export default function MathAnalyzer() {
               </div>
 
               <div className="form-group" style={{ marginBottom: 16 }}>
-                <label>試卷批改模式</label>
-                <div className="segmented segmented-full" role="group" aria-label="試卷批改模式">
+                <label>試卷紅筆過濾設定</label>
+                <div className="segmented segmented-full" role="group" aria-label="試卷紅筆過濾設定">
                   <button
                     type="button"
                     className="mode-red"
                     aria-pressed={markingMode === "teacher_marked"}
                     onClick={() => setMarkingMode("teacher_marked")}
                   >
-                    已由老師紅筆批改（優先識別紅筆剔、交叉及部分分）
+                    已批改試卷（自動避開老師紅筆，一律以答案鍵判對錯）
                   </button>
                   <button
                     type="button"
@@ -1522,13 +1522,13 @@ export default function MathAnalyzer() {
                     aria-pressed={markingMode === "ai_grade"}
                     onClick={() => setMarkingMode("ai_grade")}
                   >
-                    未批改原卷（由 AI 按答案鍵批改）
+                    未批改原卷（直接按答案鍵批改）
                   </button>
                 </div>
                 <small>
                   {markingMode === "teacher_marked"
-                    ? "以老師紅筆批改記號為得分依據，忽略紅筆改正字樣，同時讀取學生原本錯答作弱點診斷。"
-                    : "適用於未經批改的空白原卷，由 AI 直接核對答案鍵評分。"}
+                    ? "AI 會自動忽略試卷上老師紅筆的剔、交叉、分數及紅字改正，只讀取學生原本作答並嚴格以答案鍵核對對錯。"
+                    : "適用於未經紅筆批改的空白原卷，直接讀取學生作答並按答案鍵核對對錯。"}
                 </small>
               </div>
 

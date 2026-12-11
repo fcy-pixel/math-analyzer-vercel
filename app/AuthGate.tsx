@@ -198,7 +198,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
             <span className="auth-visual-school">中華基督教會基慈小學</span>
           </div>
           <h2>數學表現分析系統</h2>
-          <p>識別老師紅筆批改與學生錯因，整合班級與全級數據，支援精準補救教學。</p>
+          <p>自動避開紅筆干擾、按答案鍵精準分析學生錯因，整合班級與全級數據。</p>
         </div>
       </section>
 

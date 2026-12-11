@@ -207,23 +207,17 @@ export function TabAutoMarking({ agg, scopeText = "全班", showClass = false }:
                   </tr>
                 </thead>
                 <tbody>
-                  {wrong.map((q, qi) => {
-                    const markTag = q.teacher_mark === "cross" ? "紅筆交叉" : q.teacher_mark === "partial" ? "紅筆部分分" : "";
-                    return (
-                      <tr key={qi}>
-                        <td><strong>{q.question_ref}</strong></td>
-                        <td>{q.topic}</td>
-                        <td>{q.student_answer || "—"}</td>
-                        <td>{q.correct_answer || "—"}</td>
-                        <td>{q.marks_awarded} / {q.marks_possible}</td>
-                        <td>
-                          {markTag && <span className="table-flag table-flag-mark">{markTag}</span>}
-                          {q.error_type || "—"}
-                        </td>
-                        <td>{q.error_description || "—"}</td>
-                      </tr>
-                    );
-                  })}
+                  {wrong.map((q, qi) => (
+                    <tr key={qi}>
+                      <td><strong>{q.question_ref}</strong></td>
+                      <td>{q.topic}</td>
+                      <td>{q.student_answer || "—"}</td>
+                      <td>{q.correct_answer || "—"}</td>
+                      <td>{q.marks_awarded} / {q.marks_possible}</td>
+                      <td>{q.error_type || "—"}</td>
+                      <td>{q.error_description || "—"}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

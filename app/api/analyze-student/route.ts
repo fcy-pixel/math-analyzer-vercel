@@ -6,7 +6,7 @@ import { performanceLevel } from "@/lib/grading";
 import { requireAuth } from "@/lib/auth";
 import { QWEN_VISION_MODEL } from "@/lib/qwen-models";
 import { createVisionCompletion } from "@/lib/qwen-vision";
-import { compareFinalAnswers, mergeQuestionResults, normalizeTeacherPenMark, questionRefKey } from "@/lib/question-results";
+import { compareFinalAnswers, mergeQuestionResults, questionRefKey } from "@/lib/question-results";
 import type { MarkingMode } from "@/lib/types";
 
 export const runtime = "edge";
@@ -49,7 +49,6 @@ function buildSchemaMap(questionSchema: Record<string, unknown>[]) {
 function normalizeResults(
   questionResults: Record<string, unknown>[],
   schemaMap: Map<string, SchemaEntry>,
-  markingMode: MarkingMode,
 ): { results: Record<string, unknown>[]; totalAwarded: number; totalPossible: number } {
   let totalAwarded = 0;
   let totalPossible = 0;
@@ -57,7 +56,6 @@ function normalizeResults(
     const schema = schemaMap.get(questionRefKey(q.question_ref));
     const modelPossible = Number(q.marks_possible);
     const modelAwarded = q.marks_awarded == null ? NaN : Number(q.marks_awarded);
-    const teacherMark = markingMode === "teacher_marked" ? normalizeTeacherPenMark(q.teacher_mark) : "none";
 
     // Ratio of marks earned according to the model (0..1).
     let ratio: number;
@@ -69,63 +67,28 @@ function normalizeResults(
 
     const possible = schema?.marks ?? (Number.isFinite(modelPossible) && modelPossible > 0 ? modelPossible : 1);
     const correctAnswer = schema?.correct_answer || String(q.correct_answer ?? "").trim();
-    let studentAnswer = String(q.student_answer ?? "").trim();
-    let errorType: string | null = q.error_type == null ? null : String(q.error_type);
-    let errorDescription: string | null = q.error_description == null ? null : String(q.error_description);
-
-    if (teacherMark === "tick") {
-      // Teacher explicitly ticked this question with a red pen: trust full marks.
-      ratio = 1;
-      if (!studentAnswer) studentAnswer = "（老師紅筆剔對）";
-      errorType = null;
-      errorDescription = null;
-    } else if (teacherMark === "cross") {
-      // Teacher explicitly crossed this question with a red pen: trust 0 marks.
-      ratio = 0;
-      if (errorType === "未能辨識") {
-        errorType = "其他錯誤";
-      }
-      if (!studentAnswer && errorType !== "未作答") {
-        studentAnswer = "（見紅筆交叉）";
-      }
-      if (!errorType) {
-        errorType = !studentAnswer ? "未作答" : "其他錯誤";
-      }
-      if (!errorDescription) {
-        errorDescription = errorType === "未作答" ? "學生未作答（老師紅筆交叉）" : "老師紅筆批改為錯";
-      }
-    } else if (teacherMark === "partial") {
-      // Teacher awarded partial credit (e.g. half-tick, step marks). Keep ratio < 1.
-      if (ratio >= 1) ratio = possible > 1 ? Math.max(0.5, (possible - 1) / possible) : 0.5;
-      if (ratio <= 0 && possible > 1) ratio = 0.5;
-      if (errorType === "未能辨識") errorType = "程序性錯誤";
-      if (!studentAnswer) studentAnswer = "（老師紅筆部分給分）";
-      if (!errorType) errorType = "程序性錯誤";
-      if (!errorDescription) errorDescription = "老師紅筆批改給予部分步驟分";
-    } else {
-      const comparison = compareFinalAnswers(studentAnswer, correctAnswer);
-      const wrongFullMark = Boolean(schema?.correct_answer) && comparison === false && ratio === 1;
-      const unreadable = errorType === "未能辨識" || errorType === "辨識不一致";
-      const blank = errorType === "未作答" && !studentAnswer;
-      if (unreadable || blank || wrongFullMark) ratio = 0;
-      else if (comparison === true && ratio === 0 &&
-               (!errorType || compareFinalAnswers(q.correct_answer, correctAnswer) === false)) ratio = 1;
-      if (wrongFullMark) errorDescription = "學生答案與答案鍵不同";
-    }
+    const studentAnswer = String(q.student_answer ?? "").trim();
+    const errorType: string | null = q.error_type == null ? null : String(q.error_type);
+    const comparison = compareFinalAnswers(studentAnswer, correctAnswer);
+    const wrongFullMark = Boolean(schema?.correct_answer) && comparison === false && ratio === 1;
+    const unreadable = errorType === "未能辨識" || errorType === "辨識不一致";
+    const blank = errorType === "未作答" && !studentAnswer;
+    if (unreadable || blank || wrongFullMark) ratio = 0;
+    else if (comparison === true && ratio === 0 &&
+             (!errorType || compareFinalAnswers(q.correct_answer, correctAnswer) === false)) ratio = 1;
 
     const awarded = Math.min(possible, Math.round(ratio * possible * 10) / 10);
     totalAwarded += awarded;
     totalPossible += possible;
-    const isCorrect = teacherMark === "tick" ? true : teacherMark === "cross" || teacherMark === "partial" ? false : ratio === 1;
+    const isCorrect = ratio === 1;
     return {
       ...q,
-      teacher_mark: teacherMark,
       student_answer: studentAnswer,
       marks_possible: possible,
       marks_awarded: awarded,
       is_correct: isCorrect,
       error_type: isCorrect ? null : errorType,
-      error_description: isCorrect ? null : errorDescription,
+      error_description: isCorrect ? null : wrongFullMark ? "學生答案與答案鍵不同" : (q.error_description ?? null),
       topic: q.topic || schema?.topic || "",
       strand: q.strand || schema?.strand || "",
       correct_answer: correctAnswer,
@@ -151,39 +114,36 @@ export async function POST(req: NextRequest) {
     const nPages = images.length;
     const name = studentName || "學生";
 
-    const teacherMarkRules = markingMode === "teacher_marked"
+    const ignoreRedPenRules = markingMode === "teacher_marked"
       ? `
-【紅筆／老師批改記號優先識別規則】
-試卷通常已由老師用紅筆（或批改色筆）批改，請先辨認每題答案旁邊或答案上的老師批改記號，並如實填寫 teacher_mark：
-1. 清楚見到紅筆剔號（✓ / ✔）或滿分標記：teacher_mark 填 "tick"，is_correct 填 true，marks_awarded 給滿分。即使學生字跡被紅筆輕微遮蓋、或屬作圖／應用題，一律以老師紅筆剔號為準，切勿標為「未能辨識」。
-2. 清楚見到紅筆交叉（✗ / ✘ / ×）或 0 分標記：teacher_mark 填 "cross"，is_correct 填 false，marks_awarded 填 0。請同時讀取學生原本寫下的錯誤答案（鉛筆／藍黑筆），並對照答案鍵分析 error_type 及 error_description，以便生成弱點診斷；若學生原字完全被紅筆遮蓋，student_answer 可填「（字跡被紅筆遮蓋）」而不要填「未能辨識」。
-3. 清楚見到紅筆半剔、斜剔、圈分或寫明部分分數（例如 1/2、+1、1分）：teacher_mark 填 "partial"，is_correct 填 false，marks_awarded 依老師紅筆給出的實得分數填寫，並簡述扣分原因。
-4. 重要：切勿把老師用紅筆寫在旁邊的正確答案或改正字樣誤當成 student_answer！student_answer 只記學生原本作答。
-5. 若該題完全看不見任何老師批改記號：teacher_mark 填 "none"，再按答案鍵與學生作答正常批改。`
+【嚴格避開老師紅筆規則】
+試卷上可能已有老師用紅筆（或批改色筆）留下的剔號（✓）、交叉（✗）、半剔、圈畫、得分數字、評語，或寫在旁邊的正確答案／改正字樣。
+1. 請完全無視並避開所有紅筆筆跡與紅筆批改記號！不要根據紅筆剔號或交叉來判斷對錯，判斷對錯與計分一律只以「答案鍵」為準。
+2. student_answer 只能記錄學生原本用鉛筆、藍筆或黑筆寫下的作答；切勿把老師用紅筆寫出的正確答案或改正當成學生答案！
+3. 若學生原本沒有作答（答案欄沒有鉛筆／藍黑筆字跡），即使老師用紅筆打了交叉或寫上正確答案，仍須判定為未作答（student_answer 填空字串，error_type 填「未作答」）。
+4. 若學生原本字跡因被紅筆完全遮蓋致無法辨認，student_answer 填空字串，error_type 填「未能辨識」，交由老師覆核。`
       : "";
 
-    const systemMsg = `你是一位香港小學數學教師，批改掃描試卷。先逐題辨認學生寫在答案欄的最終答案，再按評分準則給分。${teacherMarkRules}
+    const systemMsg = `你是一位香港小學數學教師，批改掃描試卷。先逐題辨認學生原本寫在答案欄的最終答案，再嚴格按答案鍵與評分準則判斷對錯及給分。${ignoreRedPenRules}
 只輸出目前圖片所見的題目，保留完整題號和子題。忽略算草、已劃掉的答案、頁碼及總分欄。
 答案欄清楚可見而且確定留白時，student_answer 填空字串，error_type 填「未作答」。
-手寫模糊、答案欄被裁切或文字無法辨認（且沒有明確老師紅筆 ✓/✗ 記號）時，student_answer 填空字串，error_type 填「未能辨識」。不要猜測學生答案。
+手寫模糊、答案欄被裁切或文字無法辨認時，student_answer 填空字串，error_type 填「未能辨識」。不要猜測學生答案。
 選擇、圖形、填表和作圖題，以簡短文字記錄學生實際選取或畫出的內容。保留單位、百分號、小數點及分數分母。
 帶分數和假分數若數值相等、已約至最簡且符合題目指定格式，按同一答案處理。若題目有步驟分，按答案鍵的評分準則給分。
 輸出純 JSON，分數用 3/4，帶分數用 1 又 3/4，保留原文的答案和單位。`;
 
-    const outSchema = markingMode === "teacher_marked"
-      ? `{"student_name":"...","total_marks_awarded":數字,"total_marks_possible":數字,"percentage":數字,"performance_level":"優秀(≥85%) / 良好(70-84%) / 一般(55-69%) / 需要改善(<55%)","question_results":[{"question_ref":"題號","topic":"考核主題","strand":"課程範疇","question_type":"純計算題/文字應用題/填充題/選擇題/判斷題/作圖題/其他","teacher_mark":"tick/cross/partial/none","marks_possible":分值,"marks_awarded":得分,"is_correct":true/false,"student_answer":"學生原本作答（勿填紅筆改正）","correct_answer":"正確答案","error_type":"概念性誤解/程序性錯誤/粗心大意/未作答/未能辨識/null","error_description":"錯誤描述或null"}],"overall_remarks":"簡短評語"}`
-      : `{"student_name":"...","total_marks_awarded":數字,"total_marks_possible":數字,"percentage":數字,"performance_level":"優秀(≥85%) / 良好(70-84%) / 一般(55-69%) / 需要改善(<55%)","question_results":[{"question_ref":"題號","topic":"考核主題","strand":"課程範疇","question_type":"純計算題/文字應用題/填充題/選擇題/判斷題/作圖題/其他","marks_possible":分值,"marks_awarded":得分,"is_correct":true/false,"student_answer":"學生作答","correct_answer":"正確答案","error_type":"概念性誤解/程序性錯誤/粗心大意/未作答/未能辨識/null","error_description":"錯誤描述或null"}],"overall_remarks":"簡短評語"}`;
+    const outSchema = `{"student_name":"...","total_marks_awarded":數字,"total_marks_possible":數字,"percentage":數字,"performance_level":"優秀(≥85%) / 良好(70-84%) / 一般(55-69%) / 需要改善(<55%)","question_results":[{"question_ref":"題號","topic":"考核主題","strand":"課程範疇","question_type":"純計算題/文字應用題/填充題/選擇題/判斷題/作圖題/其他","marks_possible":分值,"marks_awarded":得分,"is_correct":true/false,"student_answer":"學生原本作答（避開紅筆改正）","correct_answer":"正確答案","error_type":"概念性誤解/程序性錯誤/粗心大意/未作答/未能辨識/null","error_description":"錯誤描述或null"}],"overall_remarks":"簡短評語"}`;
 
     const hasSchema = Array.isArray(questionSchema) && questionSchema.length > 0;
     const schemaMap = buildSchemaMap(hasSchema ? questionSchema : []);
 
     const prompt = hasSchema
-      ? `按以下答案鍵${markingMode === "teacher_marked" ? "（並優先識別試卷上老師的紅筆 ✓ / ✗ / 給分記號）" : ""}批改 ${grade} 試卷。答案鍵中的題號、正確答案及已列明的分值以原文為準。
+      ? `按以下答案鍵批改 ${grade} 試卷。答案鍵中的題號、正確答案及已列明的分值以原文為準。
 題目只有出現在這批圖片時才可輸出。題號沿用答案鍵，包括部別和子題。看不見的題目留給其他批次處理。
-${markingMode === "teacher_marked" ? "凡見老師紅筆剔號（✓）即給滿分，見紅筆交叉（✗）即給 0 分並分析學生錯因，見紅筆部分分則按實得分數記錄；無紅筆記號時以答案鍵核對 student_answer。" : "以答案鍵核對 student_answer，保留合法的等值表達及明示的步驟分。"}答案鍵未列分值時用試卷上該題的分值，兩者都未列則用 1 分。
+${markingMode === "teacher_marked" ? "請避開並忽略試卷上所有老師紅筆（剔號、交叉、給分及紅字改正），只讀取學生原本的鉛筆／藍黑筆作答，並嚴格以答案鍵核對 student_answer 判斷對錯及給分。" : "以答案鍵核對 student_answer，保留合法的等值表達及明示的步驟分。"}答案鍵未列分值時用試卷上該題的分值，兩者都未列則用 1 分。
 ${JSON.stringify(questionSchema)}
 `
-      : `批改 ${grade} 試卷，使用圖片的題號及明示分值，未標分時每題 1 分。${markingMode === "teacher_marked" ? "優先以老師紅筆 ✓ / ✗ / 給分記號為得分依據，再讀取學生原文分析錯因。" : "先驗算正確答案，再批改學生原文。"}`;
+      : `批改 ${grade} 試卷，使用圖片的題號及明示分值，未標分時每題 1 分。${markingMode === "teacher_marked" ? "忽略所有紅筆批改記號及紅筆改正，只讀取學生原本作答並自行驗算批改。" : "先驗算正確答案，再批改學生原文。"}`;
 
     const batches: string[][] = [];
     for (let i = 0; i < nPages; i += BATCH_SIZE) batches.push(images.slice(i, i + BATCH_SIZE));
@@ -216,7 +176,7 @@ ${JSON.stringify(questionSchema)}
     const failed = settledBatches.find(batch => batch.status === "rejected");
     if (!batchResults.length && failed) throw failed.reason;
     const merged = mergeQuestionResults(batchResults.flatMap(batch => batch.questions));
-    const { results, totalAwarded, totalPossible } = normalizeResults([...merged.values()], schemaMap, markingMode);
+    const { results, totalAwarded, totalPossible } = normalizeResults([...merged.values()], schemaMap);
     const percentage = totalPossible ? Math.round(1000 * totalAwarded / totalPossible) / 10 : 0;
     return NextResponse.json({
       student_name: name,
