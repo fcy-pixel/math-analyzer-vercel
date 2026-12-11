@@ -180,14 +180,113 @@ h4 {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-right: 190px;
   font-size: var(--text-sm);
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.85);
+  flex-wrap: wrap;
 }
 
 .masthead-meta strong {
   color: #FDE68A;
   font-weight: 600;
+}
+
+.masthead-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+}
+
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--amber-bright);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: var(--text-sm);
+  padding: 5px 11px;
+  border-radius: 6px;
+}
+
+.masthead-admin-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.masthead-admin-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: #FFFFFF;
+}
+
+/* ── Admin Login Modal ── */
+.admin-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(20, 26, 51, 0.56);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.admin-modal {
+  width: 100%;
+  max-width: 400px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: 0 20px 44px rgba(20, 26, 51, 0.26);
+}
+
+.admin-modal-head {
+  background: var(--brand);
+  color: #FFFFFF;
+  padding: 16px 20px;
+  border-bottom: 4px solid var(--crimson);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-modal-head h2 {
+  color: #FFFFFF;
+}
+
+.admin-modal-close {
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.admin-modal-close:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.admin-modal-body {
+  padding: 20px;
+}
+
+.admin-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 /* ── Cloud Shared Assessment Hub ── */

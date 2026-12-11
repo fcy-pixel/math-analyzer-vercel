@@ -1,6 +1,6 @@
 /* Upsert or delete class batches inside a shared cloud assessment (Cloudflare D1). */
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionClaims, requireAuth } from "@/lib/auth";
+import { getActorLabel, requireAdmin, requireAuth } from "@/lib/auth";
 import { getD1 } from "@/lib/d1";
 import { aggregateStudentResults } from "@/lib/aggregate";
 import type { ClassBatch, StudentResult } from "@/lib/types";
@@ -26,8 +26,7 @@ export async function PUT(
       return NextResponse.json({ error: "找不到該雲端評估。" }, { status: 404 });
     }
 
-    const claims = await getSessionClaims(req);
-    const actor = claims?.name ? `${claims.name} (${claims.email})` : claims?.email || "教師";
+    const actor = await getActorLabel(req);
     const body = await req.json();
     const batches: ClassBatch[] = Array.isArray(body.classes)
       ? body.classes
@@ -114,7 +113,7 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
-  const denied = await requireAuth(req);
+  const denied = await requireAdmin(req);
   if (denied) return denied;
 
   const db = getD1();
@@ -128,8 +127,7 @@ export async function DELETE(
     if (!className) {
       return NextResponse.json({ error: "請指定要移除的班別。" }, { status: 400 });
     }
-    const claims = await getSessionClaims(req);
-    const actor = claims?.name ? `${claims.name} (${claims.email})` : claims?.email || "教師";
+    const actor = await getActorLabel(req);
     const now = new Date().toISOString();
 
     await db.prepare("DELETE FROM class_batches WHERE assessment_id = ? AND class_name = ?").bind(id, className).run();

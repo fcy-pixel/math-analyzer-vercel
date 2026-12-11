@@ -56,6 +56,7 @@ import {
 } from "@/app/components/tabs";
 import { TabClassCompare } from "@/app/components/class-compare";
 import { CloudHub } from "@/app/components/cloud-hub";
+import { AdminLoginModal } from "@/app/components/admin-modal";
 
 const DEFAULT_TEXT_MODEL = "qwen-max";
 const KEITSZ_SUFFIXES = ["信", "望", "愛", "智"];
@@ -133,6 +134,10 @@ export default function MathAnalyzer() {
   const [cloudAssessments, setCloudAssessments] = useState<CloudAssessmentSummary[]>([]);
   const [activeCloudId, setActiveCloudId] = useState<string | null>(null);
   const [cloudNotice, setCloudNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminUsername, setAdminUsername] = useState<string | null>(null);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const initialAutoLoaded = useRef(false);
 
   // Analysis state
   const [analyzing, setAnalyzing] = useState(false);
@@ -180,33 +185,9 @@ export default function MathAnalyzer() {
   }, []);
 
   /* ───────────── CLOUD ASSESSMENT SYNC ───────────── */
-  const fetchCloudList = useCallback(async () => {
-    setCloudLoading(true);
-    try {
-      const resp = await fetch("/api/cloud/assessments", { cache: "no-store" });
-      if (!resp.ok) {
-        setCloudAvailable(false);
-        return;
-      }
-      const data = await resp.json();
-      setCloudAvailable(Boolean(data.available));
-      if (Array.isArray(data.assessments)) {
-        setCloudAssessments(data.assessments as CloudAssessmentSummary[]);
-      }
-    } catch {
-      setCloudAvailable(false);
-    } finally {
-      setCloudLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchCloudList();
-  }, [fetchCloudList]);
-
-  async function loadCloudAssessment(id: string) {
+  const loadCloudAssessment = useCallback(async (id: string, silent = false) => {
     setCloudSyncing(true);
-    setCloudNotice(null);
+    if (!silent) setCloudNotice(null);
     try {
       const resp = await fetch(`/api/cloud/assessments/${encodeURIComponent(id)}`, { cache: "no-store" });
       const data = await resp.json().catch(() => null);
@@ -257,19 +238,63 @@ export default function MathAnalyzer() {
         setActiveTab("overview");
       }
 
-      setCloudNotice({
-        type: "success",
-        text: `已載入雲端評估「${detail.grade} ${detail.title}」：共用答案鍵 ${detail.answerKey.length} 題，已收錄 ${detail.classes.length} 班。老師可直接選擇班別並上傳試卷 PDF 批改。`,
-      });
+      if (!silent) {
+        setCloudNotice({
+          type: "success",
+          text: `已載入雲端評估「${detail.grade} ${detail.title}」：共用答案鍵 ${detail.answerKey.length} 題，已收錄 ${detail.classes.length} 班。`,
+        });
+      }
       setImportNotice(null);
     } catch (e: unknown) {
-      setCloudNotice({
-        type: "error",
-        text: `載入雲端評估失敗：${e instanceof Error ? e.message : String(e)}`,
-      });
+      if (!silent) {
+        setCloudNotice({
+          type: "error",
+          text: `載入雲端評估失敗：${e instanceof Error ? e.message : String(e)}`,
+        });
+      }
     } finally {
       setCloudSyncing(false);
     }
+  }, []);
+
+  const fetchCloudList = useCallback(async () => {
+    setCloudLoading(true);
+    try {
+      const resp = await fetch("/api/cloud/assessments", { cache: "no-store" });
+      if (!resp.ok) {
+        setCloudAvailable(false);
+        return;
+      }
+      const data = await resp.json();
+      setCloudAvailable(Boolean(data.available));
+      setIsAdmin(Boolean(data.isAdmin));
+      setAdminUsername(typeof data.adminUsername === "string" ? data.adminUsername : null);
+      if (Array.isArray(data.assessments)) {
+        const list = data.assessments as CloudAssessmentSummary[];
+        setCloudAssessments(list);
+        if (!initialAutoLoaded.current && list.length > 0) {
+          initialAutoLoaded.current = true;
+          void loadCloudAssessment(list[0].id, true);
+        }
+      }
+    } catch {
+      setCloudAvailable(false);
+    } finally {
+      setCloudLoading(false);
+    }
+  }, [loadCloudAssessment]);
+
+  useEffect(() => {
+    void fetchCloudList();
+  }, [fetchCloudList]);
+
+  async function handleAdminLogout() {
+    try {
+      await fetch("/api/admin/auth", { method: "DELETE" });
+    } catch {}
+    setIsAdmin(false);
+    setAdminUsername(null);
+    setCloudNotice({ type: "info", text: "已登出管理員帳號。" });
   }
 
   function startNewCloudAssessment() {
@@ -1261,9 +1286,34 @@ export default function MathAnalyzer() {
           <div className="masthead-meta">
             <span>視覺批改 <strong>{modelName}</strong></span>
             <span>文字分析 <strong>{textModelName}</strong></span>
+            <div className="masthead-admin">
+              {isAdmin ? (
+                <>
+                  <span className="admin-badge">管理員：{adminUsername || "admin"}</span>
+                  <button type="button" className="masthead-admin-btn" onClick={() => void handleAdminLogout()}>
+                    登出
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="masthead-admin-btn" onClick={() => setAdminModalOpen(true)}>
+                  管理員登入
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </header>
+
+      <AdminLoginModal
+        open={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        onSuccess={user => {
+          setIsAdmin(true);
+          setAdminUsername(user);
+          setCloudNotice({ type: "success", text: `已登入管理員帳號（${user}），現可刪除雲端評估或移除班別。` });
+          void fetchCloudList();
+        }}
+      />
 
       <main className="container">
         {/* Shared Cloud Assessment Hub */}
@@ -1271,6 +1321,7 @@ export default function MathAnalyzer() {
           available={cloudAvailable}
           loading={cloudLoading}
           syncing={cloudSyncing}
+          isAdmin={isAdmin}
           assessments={cloudAssessments}
           activeCloudId={activeCloudId}
           notice={cloudNotice}
@@ -1615,12 +1666,14 @@ export default function MathAnalyzer() {
                           </div>
                         </div>
                         <div className="ledger-row-actions">
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportSingleClassJson(batch)}>
-                            匯出
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveScope(batch.className)}>
+                            查看
                           </button>
-                          <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => void removeClassBatch(batch.className)}>
-                            移除
-                          </button>
+                          {(!activeCloudId || isAdmin) && (
+                            <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => void removeClassBatch(batch.className)}>
+                              移除
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1651,19 +1704,26 @@ export default function MathAnalyzer() {
                   style={{ display: "none" }}
                   onChange={handleJsonImport}
                 />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={analyzing || publishingReport}
-                  onClick={() => jsonImportRef.current?.click()}
-                >
-                  匯入班級或全級 JSON（離線合併）
-                </button>
-                {classBatches.length > 0 && (
-                  <button type="button" className="btn btn-primary" onClick={exportAllClassesJson}>
-                    匯出{classBatches.length >= 2 ? "全級合併" : "本班"}備份 (.json)
-                  </button>
-                )}
+                <details style={{ marginTop: 4 }}>
+                  <summary style={{ fontSize: "var(--text-sm)", padding: "8px 12px" }}>
+                    進階：離線 JSON 匯出／匯入
+                  </summary>
+                  <div className="inner" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={analyzing || publishingReport}
+                      onClick={() => jsonImportRef.current?.click()}
+                    >
+                      匯入班級或全級 JSON
+                    </button>
+                    {classBatches.length > 0 && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={exportAllClassesJson}>
+                        匯出{classBatches.length >= 2 ? "全級合併" : "本班"}備份 (.json)
+                      </button>
+                    )}
+                  </div>
+                </details>
               </div>
             </div>
           </aside>

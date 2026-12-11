@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Noto_Sans_TC, Noto_Serif_TC } from "next/font/google";
 import "./globals.css";
-import AuthGate from "./AuthGate";
 
 const notoSans = Noto_Sans_TC({
   subsets: ["latin"],
@@ -19,15 +18,13 @@ const notoSerif = Noto_Serif_TC({
 
 export const metadata: Metadata = {
   title: "中華基督教會基慈小學 · 數學表現分析系統",
-  description: "分班試卷批改、紅筆識別、跨班比較及全級弱點診斷系統",
+  description: "全校雲端共享、分班批改、跨班比較及全級弱點診斷系統",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-Hant" className={`${notoSans.variable} ${notoSerif.variable}`}>
-      <body>
-        <AuthGate>{children}</AuthGate>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

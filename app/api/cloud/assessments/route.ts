@@ -1,6 +1,6 @@
 /* Cloud shared assessments list & creation (Cloudflare D1). */
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionClaims, requireAuth } from "@/lib/auth";
+import { getActorLabel, getAdminSession, requireAuth } from "@/lib/auth";
 import { getD1, makeAssessmentId, safeJsonParse } from "@/lib/d1";
 import { aggregateStudentResults } from "@/lib/aggregate";
 import { sortClassNames } from "@/lib/grade-compare";
@@ -47,8 +47,9 @@ export async function GET(req: NextRequest) {
   if (denied) return denied;
 
   const db = getD1();
+  const admin = await getAdminSession(req);
   if (!db) {
-    return NextResponse.json({ available: false, assessments: [] });
+    return NextResponse.json({ available: false, isAdmin: Boolean(admin), adminUsername: admin?.username || null, assessments: [] });
   }
 
   try {
@@ -109,7 +110,12 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({ available: true, assessments });
+    return NextResponse.json({
+      available: true,
+      isAdmin: Boolean(admin),
+      adminUsername: admin?.username || null,
+      assessments,
+    });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ error: `讀取雲端評估失敗：${msg}` }, { status: 500 });
@@ -126,8 +132,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const claims = await getSessionClaims(req);
-    const actor = claims?.name ? `${claims.name} (${claims.email})` : claims?.email || "教師";
+    const actor = await getActorLabel(req);
     const body = await req.json();
 
     const grade = typeof body.grade === "string" && body.grade.trim() ? body.grade.trim() : "P4";

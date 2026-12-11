@@ -22,6 +22,7 @@ export function CloudHub({
   available,
   loading,
   syncing,
+  isAdmin,
   assessments,
   activeCloudId,
   notice,
@@ -33,6 +34,7 @@ export function CloudHub({
   available: boolean;
   loading: boolean;
   syncing: boolean;
+  isAdmin: boolean;
   assessments: CloudAssessmentSummary[];
   activeCloudId: string | null;
   notice: { type: "success" | "error" | "info"; text: string } | null;
@@ -45,11 +47,13 @@ export function CloudHub({
     <section className="cloud-hub sheet" aria-label="雲端共用評估庫">
       <div className="cloud-hub-head">
         <div>
-          <h2>雲端共用評估庫（全校老師實時同步）</h2>
+          <h2>雲端共用評估庫（所有已批改數據）</h2>
           <p className="cloud-hub-sub">
             {available
-              ? "共用答案鍵、分班成績與全級數據均儲存於學校雲端，所有 @keitsz.edu.hk 老師登入即可查看及協作批改。"
-              : "本機離線開發模式（未連接 Cloudflare D1），可使用下方 JSON 匯出／匯入；部署上線後自動啟用全校雲端同步。"}
+              ? isAdmin
+                ? "管理員模式已啟用：可查看、協作批改，並可刪除雲端評估或班別紀錄。"
+                : "無須登入即可直接查看所有已掃描評估、共用答案鍵及分班／全級報表；如需刪除舊紀錄請於右上角登入管理員。"
+              : "本機離線開發模式（未連接 Cloudflare D1）；部署上線後自動啟用全校雲端共享。"}
           </p>
         </div>
         <div className="cloud-hub-actions">
@@ -108,16 +112,18 @@ export function CloudHub({
                         disabled={syncing}
                         onClick={() => onSelect(item.id)}
                       >
-                        {isActive ? "重新載入最新" : "載入此評估"}
+                        {isActive ? "重新載入最新" : "查看及協作"}
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger-ghost btn-sm"
-                        disabled={syncing}
-                        onClick={() => onDelete(item)}
-                      >
-                        刪除
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="btn btn-danger-ghost btn-sm"
+                          disabled={syncing}
+                          onClick={() => onDelete(item)}
+                        >
+                          刪除
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
