@@ -1459,6 +1459,19 @@ export default function MathAnalyzer() {
                       </span>
                     </div>
                   </div>
+                  {totalPdfPages > 0 && (totalPdfPages < pagesPerStudent || totalPdfPages % pagesPerStudent !== 0) && (
+                    <div className="warn-box" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <span>
+                        此 PDF 共 <strong>{totalPdfPages}</strong> 頁，未能被「每人 {pagesPerStudent} 頁」整除
+                        {totalPdfPages < pagesPerStudent ? "（會誤將全部頁數當成同一位學生，導致同題辨識衝突）" : ""}。請核對「每位學生試卷頁數」。
+                      </span>
+                      {pagesPerStudent !== 1 && (
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPagesPerStudent(1)}>
+                          改為每人 1 頁
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

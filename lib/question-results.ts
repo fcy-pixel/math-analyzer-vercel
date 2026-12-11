@@ -47,6 +47,16 @@ export function compareFinalAnswers(student: unknown, expected: unknown): boolea
   return left.reduced ? true : undefined;
 }
 
+function sameNumericReading(a: string, b: string): boolean {
+  if (compareFinalAnswers(a, b) === true) return true;
+  const left = numericAnswer(a);
+  const right = numericAnswer(b);
+  if (!left || !right) return false;
+  if (left.num * right.den !== right.num * left.den) return false;
+  // Allow one reading to omit the unit (e.g. "83 分" vs "83") when merging duplicate extractions.
+  return !left.unit || !right.unit || left.unit.toLowerCase() === right.unit.toLowerCase();
+}
+
 export function mergeQuestionResults(questions: Record<string, unknown>[]) {
   const byRef = new Map<string, Record<string, unknown>>();
   for (const question of questions) {
@@ -64,8 +74,19 @@ export function mergeQuestionResults(questions: Record<string, unknown>[]) {
     }
     const earlierAnswer = cleanAnswer(previous.student_answer);
     const laterAnswer = cleanAnswer(question.student_answer);
-    if (earlierAnswer && laterAnswer && compareFinalAnswers(earlierAnswer, laterAnswer) !== true) {
-      byRef.set(ref, { ...previous, error_type: "辨識不一致" });
+    if (earlierAnswer && laterAnswer) {
+      if (sameNumericReading(earlierAnswer, laterAnswer)) {
+        // Keep whichever reading includes a unit / more complete text.
+        if (laterAnswer.length > earlierAnswer.length) {
+          byRef.set(ref, question);
+        }
+      } else {
+        byRef.set(ref, {
+          ...previous,
+          error_type: "辨識不一致",
+          conflict_detail: `於不同頁讀到兩個不同答案：「${earlierAnswer}」與「${laterAnswer}」。如同一份 PDF 含多位學生，請檢查「每位學生試卷頁數」是否設得過大。`,
+        });
+      }
     } else if (!earlierAnswer && (laterAnswer || question.error_type === "未作答")) {
       byRef.set(ref, question);
     }
@@ -78,6 +99,7 @@ export function mergeQuestionResults(questions: Record<string, unknown>[]) {
 export interface QuestionReviewIssue {
   question: AnswerKeyQuestion;
   reason: string;
+  detail?: string;
   extractedAnswer: string;
   marksPossible: number;
 }
@@ -92,13 +114,19 @@ export function partitionQuestionResults(answerKey: AnswerKeyQuestion[], questio
     const reportedPossible = Number(question?.marks_possible);
     const marksPossible = expected.marks ?? (Number.isFinite(reportedPossible) && reportedPossible > 0 ? reportedPossible : 1);
     let reason = "";
+    let detail: string | undefined;
     if (!question) reason = "AI 未能找到這一題";
-    else if (question.error_type === "辨識不一致") reason = "AI 辨識結果不一致";
+    else if (question.error_type === "辨識不一致") {
+      reason = "AI 辨識結果不一致";
+      if (typeof question.conflict_detail === "string" && question.conflict_detail) {
+        detail = question.conflict_detail;
+      }
+    }
     else if (question.error_type === "未能辨識" || (!extractedAnswer && question.error_type !== "未作答")) reason = "看不清學生作答";
     else if (typeof question.marks_awarded !== "number" || !Number.isFinite(question.marks_awarded) || question.marks_awarded < 0 || question.marks_awarded > marksPossible) reason = "得分資料有誤";
 
     if (reason) {
-      pending.push({ question: expected, reason, extractedAnswer, marksPossible });
+      pending.push({ question: expected, reason, detail, extractedAnswer, marksPossible });
       continue;
     }
     confirmed.push({ ...question, question_ref: expected.question_ref } as unknown as QuestionResult);

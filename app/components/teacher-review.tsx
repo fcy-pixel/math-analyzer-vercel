@@ -124,6 +124,7 @@ function ReviewItem({ issue, mark, excluded, canExclude, busy, onSave, onEdit, o
         </span>
       </div>
       <p className="review-answer-key"><strong>答案鍵</strong> {question.correct_answer || "—"}</p>
+      {issue.detail && <div className="warn-box" style={{ marginBlock: "8px 10px" }}>{issue.detail}</div>}
       {!excluded && mark && (
         <div className="review-saved">
           <p>{mark.blank ? "老師確認未作答" : mark.studentAnswer || "已記錄老師給分"}</p>
