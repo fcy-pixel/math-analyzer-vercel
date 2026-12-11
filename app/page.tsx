@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useCallback, useMemo, type ChangeEvent } from "react";
+import { useState, useRef, useCallback, useMemo, useEffect, type ChangeEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
 import { aggregateStudentResults } from "@/lib/aggregate";
 import type {
@@ -8,6 +8,8 @@ import type {
   PracticeResult,
   ClassBatch,
   MarkingMode,
+  CloudAssessmentSummary,
+  CloudAssessmentDetail,
 } from "@/lib/types";
 import { QWEN_VISION_MODEL } from "@/lib/qwen-models";
 import { partitionQuestionResults } from "@/lib/question-results";
@@ -53,6 +55,7 @@ import {
   TabPractice,
 } from "@/app/components/tabs";
 import { TabClassCompare } from "@/app/components/class-compare";
+import { CloudHub } from "@/app/components/cloud-hub";
 
 const DEFAULT_TEXT_MODEL = "qwen-max";
 const KEITSZ_SUFFIXES = ["信", "望", "愛", "智"];
@@ -70,7 +73,9 @@ type TabId =
   | "export";
 
 interface CachedAnswerKey {
+  source: "file" | "cloud";
   signature: string;
+  name: string;
   grade: string;
   questionSchema: AnswerKeyQuestion[];
   excludedRefs: string[];
@@ -102,8 +107,8 @@ function IconCheckSheet() {
 
 export default function MathAnalyzer() {
   // Config state
-  const [grade, setGrade] = useState("P4");
-  const [className, setClassName] = useState("4信");
+  const [grade, setGrade] = useState("P6");
+  const [className, setClassName] = useState("6信");
   const [pagesPerStudent, setPagesPerStudent] = useState(4);
   const [renderMode, setRenderMode] = useState<RenderMode>("accurate");
   const [markingMode, setMarkingMode] = useState<MarkingMode>("teacher_marked");
@@ -117,8 +122,17 @@ export default function MathAnalyzer() {
   const answerKeyRef = useRef<HTMLInputElement>(null);
   const jsonImportRef = useRef<HTMLInputElement>(null);
 
-  // Shared answer key cache
+  // Shared answer key cache (local parsed file OR loaded from Cloud D1)
   const [cachedAnswerKey, setCachedAnswerKey] = useState<CachedAnswerKey | null>(null);
+  const [publishingKey, setPublishingKey] = useState(false);
+
+  // Cloud D1 Shared Assessment state
+  const [cloudAvailable, setCloudAvailable] = useState(false);
+  const [cloudLoading, setCloudLoading] = useState(true);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudAssessments, setCloudAssessments] = useState<CloudAssessmentSummary[]>([]);
+  const [activeCloudId, setActiveCloudId] = useState<string | null>(null);
+  const [cloudNotice, setCloudNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
   // Analysis state
   const [analyzing, setAnalyzing] = useState(false);
@@ -165,16 +179,177 @@ export default function MathAnalyzer() {
     }
   }, []);
 
+  /* ───────────── CLOUD ASSESSMENT SYNC ───────────── */
+  const fetchCloudList = useCallback(async () => {
+    setCloudLoading(true);
+    try {
+      const resp = await fetch("/api/cloud/assessments", { cache: "no-store" });
+      if (!resp.ok) {
+        setCloudAvailable(false);
+        return;
+      }
+      const data = await resp.json();
+      setCloudAvailable(Boolean(data.available));
+      if (Array.isArray(data.assessments)) {
+        setCloudAssessments(data.assessments as CloudAssessmentSummary[]);
+      }
+    } catch {
+      setCloudAvailable(false);
+    } finally {
+      setCloudLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchCloudList();
+  }, [fetchCloudList]);
+
+  async function loadCloudAssessment(id: string) {
+    setCloudSyncing(true);
+    setCloudNotice(null);
+    try {
+      const resp = await fetch(`/api/cloud/assessments/${encodeURIComponent(id)}`, { cache: "no-store" });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.assessment) {
+        throw new Error(data?.error || `HTTP ${resp.status}`);
+      }
+      const detail = data.assessment as CloudAssessmentDetail;
+      setActiveCloudId(detail.id);
+      setGrade(detail.grade);
+      setAssessmentLabel(detail.title);
+      setPagesPerStudent(detail.pagesPerStudent);
+      setMarkingMode(detail.markingMode);
+      setAnswerKeyFile(null);
+      if (answerKeyRef.current) answerKeyRef.current.value = "";
+      setCachedAnswerKey(
+        detail.answerKey.length
+          ? {
+              source: "cloud",
+              signature: `cloud:${detail.id}`,
+              name: detail.answerKeyName || `${detail.title}（雲端答案鍵）`,
+              grade: detail.grade,
+              questionSchema: detail.answerKey,
+              excludedRefs: detail.excludedRefs || [],
+            }
+          : null,
+      );
+      setClassBatches(detail.classes);
+      setGradeInsights(detail.gradeInsights);
+      setReviewRun(null);
+      setStudentPdf(null);
+      setTotalPdfPages(0);
+      setNamesText("");
+      if (studentPdfRef.current) studentPdfRef.current.value = "";
+
+      const num = detail.grade.replace(/^P/i, "");
+      const used = new Set(detail.classes.map(c => c.className));
+      const suggested = KEITSZ_SUFFIXES.map(s => `${num}${s}`).find(opt => !used.has(opt)) || `${num}信`;
+      setClassName(suggested);
+
+      if (detail.classes.length >= 2) {
+        setActiveScope("ALL");
+        setActiveTab("compare");
+      } else if (detail.classes.length === 1) {
+        setActiveScope(detail.classes[0].className);
+        setActiveTab("overview");
+      } else {
+        setActiveScope("ALL");
+        setActiveTab("overview");
+      }
+
+      setCloudNotice({
+        type: "success",
+        text: `已載入雲端評估「${detail.grade} ${detail.title}」：共用答案鍵 ${detail.answerKey.length} 題，已收錄 ${detail.classes.length} 班。老師可直接選擇班別並上傳試卷 PDF 批改。`,
+      });
+      setImportNotice(null);
+    } catch (e: unknown) {
+      setCloudNotice({
+        type: "error",
+        text: `載入雲端評估失敗：${e instanceof Error ? e.message : String(e)}`,
+      });
+    } finally {
+      setCloudSyncing(false);
+    }
+  }
+
+  function startNewCloudAssessment() {
+    if (
+      (classBatches.length > 0 || cachedAnswerKey) &&
+      !activeCloudId &&
+      !window.confirm("目前本機有尚未儲存至雲端的資料，確定要建立新評估嗎？")
+    ) {
+      return;
+    }
+    setActiveCloudId(null);
+    setAssessmentLabel("");
+    setAnswerKeyFile(null);
+    setCachedAnswerKey(null);
+    setStudentPdf(null);
+    setTotalPdfPages(0);
+    setNamesText("");
+    setClassBatches([]);
+    setGradeInsights(null);
+    setPracticeResults({});
+    setReviewRun(null);
+    setProgress(0);
+    setStatusMsg("");
+    setImportNotice(null);
+    if (answerKeyRef.current) answerKeyRef.current.value = "";
+    if (studentPdfRef.current) studentPdfRef.current.value = "";
+    setCloudNotice({
+      type: "info",
+      text: "已切換至「新評估」模式。上傳並解析答案鍵後，可一鍵發布共用答案鍵至雲端供全校老師使用。",
+    });
+  }
+
+  async function deleteCloudAssessment(item: CloudAssessmentSummary) {
+    if (!window.confirm(`確定從雲端永久刪除「${item.grade} ${item.title}」（包含全部 ${item.classes.length} 班成績與共用答案鍵）嗎？`)) {
+      return;
+    }
+    setCloudSyncing(true);
+    try {
+      const resp = await fetch(`/api/cloud/assessments/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => null);
+        throw new Error(data?.error || `HTTP ${resp.status}`);
+      }
+      if (activeCloudId === item.id) {
+        setActiveCloudId(null);
+        setClassBatches([]);
+        setGradeInsights(null);
+        setCachedAnswerKey(null);
+      }
+      setCloudNotice({ type: "success", text: `已從雲端刪除「${item.grade} ${item.title}」。` });
+      await fetchCloudList();
+    } catch (e: unknown) {
+      setCloudNotice({ type: "error", text: `刪除失敗：${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setCloudSyncing(false);
+    }
+  }
+
   const estStudents = totalPdfPages ? Math.ceil(totalPdfPages / pagesPerStudent) : 0;
   const gradeNumber = grade.replace(/^P/i, "");
   const quickClassOptions = KEITSZ_SUFFIXES.map(suffix => `${gradeNumber}${suffix}`);
 
-  const answerKeyCacheValid = Boolean(
+  const cloudKeyActive = Boolean(
     cachedAnswerKey &&
+    cachedAnswerKey.source === "cloud" &&
+    !answerKeyFile &&
+    cachedAnswerKey.grade === grade &&
+    cachedAnswerKey.questionSchema.length > 0,
+  );
+
+  const fileKeyCacheValid = Boolean(
+    cachedAnswerKey &&
+    cachedAnswerKey.source === "file" &&
     answerKeyFile &&
     cachedAnswerKey.grade === grade &&
     cachedAnswerKey.signature === fileSignature(answerKeyFile, renderMode),
   );
+
+  const hasReusableAnswerKey = cloudKeyActive || fileKeyCacheValid;
+  const hasAnyAnswerKey = Boolean(answerKeyFile) || cloudKeyActive;
 
   // Derived grade & class summary
   const gradeSummary = useMemo(
@@ -249,6 +424,185 @@ export default function MathAnalyzer() {
     if (nextSuggested) setClassName(nextSuggested);
   }
 
+  async function analyzeAnswerKeyFile(file: File): Promise<AnswerKeyQuestion[]> {
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    const answerKey = isPdf
+      ? await prepareAnswerKeyPdf(
+          file,
+          renderMode,
+          (done, total) => setStatusMsg(`正在轉換答案鍵圖片 ${done}/${total} 頁…`),
+          message => setStatusMsg(`正在讀取答案鍵：${message}`),
+        )
+      : { images: await imageToBase64(file) };
+    setStatusMsg("正在分析答案鍵…");
+    const keyResp = await fetch("/api/analyze-answer-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...answerKey, grade }),
+    });
+    const keyData = await keyResp.json().catch(() => null);
+    if (!keyResp.ok || !keyData || keyData.error) {
+      throw new Error(`答案鍵分析失敗：${keyData?.error || `HTTP ${keyResp.status}`}`);
+    }
+    if (!Array.isArray(keyData.question_schema) || !keyData.question_schema.length) {
+      throw new Error("答案鍵未能識別出題目。請確認檔案列有題號及正確答案，並使用清晰的原檔。");
+    }
+    if (typeof keyData._model === "string" && keyData._model) setModelName(keyData._model);
+    return keyData.question_schema as AnswerKeyQuestion[];
+  }
+
+  /* Publish shared Answer Key to Cloud D1 BEFORE any class is graded */
+  async function publishAnswerKeyToCloud() {
+    if (!cloudAvailable || !answerKeyFile || analyzing || publishingKey) return;
+    setPublishingKey(true);
+    setCloudSyncing(true);
+    setCloudNotice(null);
+    try {
+      let schema: AnswerKeyQuestion[];
+      if (fileKeyCacheValid && cachedAnswerKey) {
+        schema = cachedAnswerKey.questionSchema;
+      } else {
+        schema = await analyzeAnswerKeyFile(answerKeyFile);
+      }
+
+      const title = assessmentLabel.trim() || `${grade} 數學評估（${formatChineseDate()}）`;
+      let savedDetail: CloudAssessmentDetail;
+
+      if (activeCloudId) {
+        const resp = await fetch(`/api/cloud/assessments/${encodeURIComponent(activeCloudId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            grade,
+            title,
+            pagesPerStudent,
+            markingMode,
+            answerKeyName: answerKeyFile.name,
+            answerKey: schema,
+          }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.assessment) throw new Error(data?.error || `HTTP ${resp.status}`);
+        savedDetail = data.assessment as CloudAssessmentDetail;
+      } else {
+        const resp = await fetch("/api/cloud/assessments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            grade,
+            title,
+            pagesPerStudent,
+            markingMode,
+            answerKeyName: answerKeyFile.name,
+            answerKey: schema,
+            excludedRefs: [],
+            classes: classBatches,
+          }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.assessment) throw new Error(data?.error || `HTTP ${resp.status}`);
+        savedDetail = data.assessment as CloudAssessmentDetail;
+        setActiveCloudId(savedDetail.id);
+      }
+
+      setAssessmentLabel(savedDetail.title);
+      setCachedAnswerKey({
+        source: "cloud",
+        signature: `cloud:${savedDetail.id}`,
+        name: savedDetail.answerKeyName || answerKeyFile.name,
+        grade: savedDetail.grade,
+        questionSchema: savedDetail.answerKey,
+        excludedRefs: savedDetail.excludedRefs,
+      });
+      setAnswerKeyFile(null);
+      if (answerKeyRef.current) answerKeyRef.current.value = "";
+      setStatusMsg("");
+      setCloudNotice({
+        type: "success",
+        text: `已發布共用答案鍵至雲端：「${savedDetail.grade} ${savedDetail.title}」（共 ${savedDetail.answerKey.length} 題）。全校 @keitsz.edu.hk 老師登入即可直接共用批改。`,
+      });
+      await fetchCloudList();
+    } catch (e: unknown) {
+      setCloudNotice({
+        type: "error",
+        text: `發布共用答案鍵失敗：${e instanceof Error ? e.message : String(e)}`,
+      });
+    } finally {
+      setPublishingKey(false);
+      setCloudSyncing(false);
+    }
+  }
+
+  /* Sync local batches (e.g. from JSON import) into Cloud D1 */
+  async function saveLocalBatchesToCloud(batchesToSave: ClassBatch[], answerKeyOverride?: AnswerKeyQuestion[], excludedOverride?: string[]) {
+    if (!cloudAvailable || !batchesToSave.length) return;
+    setCloudSyncing(true);
+    try {
+      const targetGrade = batchesToSave[0]?.grade || grade;
+      const title = assessmentLabel.trim() || batchesToSave[0]?.assessmentLabel || `${targetGrade} 數學評估（${formatChineseDate()}）`;
+
+      if (activeCloudId) {
+        const resp = await fetch(`/api/cloud/assessments/${encodeURIComponent(activeCloudId)}/classes`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            classes: batchesToSave,
+            excludedRefs: excludedOverride,
+          }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
+        setCloudNotice({
+          type: "success",
+          text: `已自動同步 ${batchesToSave.map(b => b.className).join("、")} 至雲端「${title}」，全校老師現可查看最新數據。`,
+        });
+      } else {
+        const resp = await fetch("/api/cloud/assessments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            grade: targetGrade,
+            title,
+            pagesPerStudent,
+            markingMode,
+            answerKeyName: cachedAnswerKey?.name || answerKeyFile?.name || "",
+            answerKey: answerKeyOverride ?? cachedAnswerKey?.questionSchema ?? [],
+            excludedRefs: excludedOverride ?? cachedAnswerKey?.excludedRefs ?? [],
+            gradeInsights,
+            classes: batchesToSave,
+          }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.assessment) throw new Error(data?.error || `HTTP ${resp.status}`);
+        const detail = data.assessment as CloudAssessmentDetail;
+        setActiveCloudId(detail.id);
+        setAssessmentLabel(detail.title);
+        if (detail.answerKey.length) {
+          setCachedAnswerKey({
+            source: "cloud",
+            signature: `cloud:${detail.id}`,
+            name: detail.answerKeyName || `${detail.title}（雲端答案鍵）`,
+            grade: detail.grade,
+            questionSchema: detail.answerKey,
+            excludedRefs: detail.excludedRefs,
+          });
+        }
+        setCloudNotice({
+          type: "success",
+          text: `已建立並同步至雲端「${detail.grade} ${detail.title}」（包含共用答案鍵與 ${detail.classes.length} 班成績），全校老師登入即可查看。`,
+        });
+      }
+      await fetchCloudList();
+    } catch (e: unknown) {
+      setCloudNotice({
+        type: "error",
+        text: `雲端同步失敗（本機資料仍保留）：${e instanceof Error ? e.message : String(e)}`,
+      });
+    } finally {
+      setCloudSyncing(false);
+    }
+  }
+
   async function requestAiInsights(params: {
     aggregated: NonNullable<typeof activeAgg>;
     targetGrade: string;
@@ -303,10 +657,25 @@ export default function MathAnalyzer() {
       if (generated && !generated.parse_error) {
         if (isGradeView) {
           setGradeInsights(generated);
+          if (cloudAvailable && activeCloudId) {
+            void fetch(`/api/cloud/assessments/${encodeURIComponent(activeCloudId)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ gradeInsights: generated }),
+            }).then(() => fetchCloudList()).catch(() => {});
+          }
         } else if (activeBatch) {
+          const updatedBatch: ClassBatch = { ...activeBatch, insights: generated };
           setClassBatches(prev =>
-            prev.map(b => b.className === activeBatch.className ? { ...b, insights: generated } : b),
+            prev.map(b => b.className === activeBatch.className ? updatedBatch : b),
           );
+          if (cloudAvailable && activeCloudId) {
+            void fetch(`/api/cloud/assessments/${encodeURIComponent(activeCloudId)}/classes`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ batch: updatedBatch, keepGradeInsights: true }),
+            }).catch(() => {});
+          }
         }
       }
     } finally {
@@ -336,10 +705,18 @@ export default function MathAnalyzer() {
       updatedAt: new Date().toISOString(),
     };
 
+    const nextExcluded = [...run.excluded];
     setCachedAnswerKey(prev =>
       prev && prev.grade === run.grade
-        ? { ...prev, excludedRefs: [...run.excluded] }
-        : prev,
+        ? { ...prev, excludedRefs: nextExcluded }
+        : {
+            source: activeCloudId ? "cloud" : "file",
+            signature: activeCloudId ? `cloud:${activeCloudId}` : (run.answerKeyFile ? fileSignature(run.answerKeyFile, renderMode) : "cached"),
+            name: run.answerKeyFile?.name || "共用答案鍵",
+            grade: run.grade,
+            questionSchema: run.answerKey,
+            excludedRefs: nextExcluded,
+          },
     );
 
     const { merged, updated } = mergeClassBatches(classBatches, [newBatch]);
@@ -360,6 +737,10 @@ export default function MathAnalyzer() {
     setProgress(100);
     setStatusMsg(`完成批改 ${run.className}：${results.length} / ${run.papers.length} 份試卷`);
     setReviewRun(null);
+
+    if (cloudAvailable) {
+      await saveLocalBatchesToCloud(activeCloudId ? [newBatch] : merged, run.answerKey, nextExcluded);
+    }
   }
 
   function saveTeacherMark(index: number, ref: string, mark: TeacherMark | null) {
@@ -417,6 +798,8 @@ export default function MathAnalyzer() {
     const errors: string[] = [];
     let importedGrade = "";
     let importedLabel = "";
+    let importedAnswerKey: AnswerKeyQuestion[] | undefined;
+    let importedExcluded: string[] | undefined;
 
     for (const file of files) {
       try {
@@ -424,6 +807,8 @@ export default function MathAnalyzer() {
         const payload = parseAssessmentJson(text);
         if (!importedGrade) importedGrade = payload.grade;
         if (!importedLabel && payload.assessmentLabel) importedLabel = payload.assessmentLabel;
+        if (!importedAnswerKey && payload.answerKey?.length) importedAnswerKey = payload.answerKey;
+        if (!importedExcluded && payload.excludedRefs?.length) importedExcluded = payload.excludedRefs;
         incomingBatches.push(...payload.classes);
       } catch (err) {
         errors.push(`${file.name}：${err instanceof Error ? err.message : "讀取失敗"}`);
@@ -449,6 +834,16 @@ export default function MathAnalyzer() {
       if (importedGrade) setGrade(importedGrade);
       if (importedLabel) setAssessmentLabel(importedLabel);
     }
+    if (importedAnswerKey?.length && !cachedAnswerKey) {
+      setCachedAnswerKey({
+        source: "file",
+        signature: `json:${Date.now()}`,
+        name: "從 JSON 匯入的答案鍵",
+        grade: importedGrade || grade,
+        questionSchema: importedAnswerKey,
+        excludedRefs: importedExcluded || [],
+      });
+    }
     setClassBatches(merged);
     setGradeInsights(null);
     if (merged.length >= 2) {
@@ -467,6 +862,10 @@ export default function MathAnalyzer() {
       type: errors.length ? "error" : "success",
       text: `匯入完成（目前共 ${merged.length} 班）：${parts.join("；")}`,
     });
+
+    if (cloudAvailable && activeCloudId) {
+      await saveLocalBatchesToCloud(incomingBatches, importedAnswerKey, importedExcluded);
+    }
   }
 
   function exportSingleClassJson(batch: ClassBatch) {
@@ -493,18 +892,41 @@ export default function MathAnalyzer() {
     downloadJsonFile(`數學全級數據_${reportGrade}_${labelPart}_${formatChineseDate()}.json`, payload);
   }
 
-  function removeClassBatch(targetClassName: string) {
-    if (!window.confirm(`確定從本次分析中移除「${targetClassName}」嗎？`)) return;
+  async function removeClassBatch(targetClassName: string) {
+    if (!window.confirm(`確定從${activeCloudId ? "雲端及本次分析" : "本次分析"}中移除「${targetClassName}」嗎？`)) return;
     const next = classBatches.filter(b => b.className !== targetClassName);
     setClassBatches(next);
     setGradeInsights(null);
     if (activeScope === targetClassName) {
       setActiveScope(next.length >= 2 ? "ALL" : next[0]?.className || "ALL");
     }
+    if (cloudAvailable && activeCloudId) {
+      setCloudSyncing(true);
+      try {
+        const resp = await fetch(
+          `/api/cloud/assessments/${encodeURIComponent(activeCloudId)}/classes?className=${encodeURIComponent(targetClassName)}`,
+          { method: "DELETE" },
+        );
+        if (!resp.ok) {
+          const data = await resp.json().catch(() => null);
+          throw new Error(data?.error || `HTTP ${resp.status}`);
+        }
+        setCloudNotice({ type: "success", text: `已從雲端移除「${targetClassName}」。` });
+        await fetchCloudList();
+      } catch (e: unknown) {
+        setCloudNotice({ type: "error", text: `雲端移除失敗：${e instanceof Error ? e.message : String(e)}` });
+      } finally {
+        setCloudSyncing(false);
+      }
+    }
   }
 
   function clearAllBatches() {
-    if (!window.confirm("確定清空所有已收錄的班級數據嗎？（建議先匯出 JSON 備份）")) return;
+    if (activeCloudId) {
+      startNewCloudAssessment();
+      return;
+    }
+    if (!window.confirm("確定清空本機已收錄的所有班級數據嗎？")) return;
     setClassBatches([]);
     setGradeInsights(null);
     setPracticeResults({});
@@ -515,14 +937,14 @@ export default function MathAnalyzer() {
   /* ───────────── MAIN ANALYSIS ───────────── */
   async function runAnalysis() {
     if (runLock.current || !studentPdf) return;
-    if (!answerKeyFile) {
-      alert("請先上傳答案鍵。系統需要答案鍵作準確、快速的批改。");
+    if (!hasAnyAnswerKey) {
+      alert("請先上傳答案鍵，或於上方雲端評估庫載入已備妥共用答案鍵的評估。");
       return;
     }
     const cleanClassName = className.trim() || `${gradeNumber}班${classBatches.length + 1}`;
     if (
       classBatches.some(b => b.className === cleanClassName) &&
-      !window.confirm(`「${cleanClassName}」已存在於已收錄清單，重新批改會覆蓋該班舊數據。要繼續嗎？`)
+      !window.confirm(`「${cleanClassName}」已存在於清單，重新批改會覆蓋該班舊數據。要繼續嗎？`)
     ) {
       return;
     }
@@ -555,42 +977,29 @@ export default function MathAnalyzer() {
 
       let questionSchema: AnswerKeyQuestion[];
       let initialExcluded: string[] = [];
-      const sig = fileSignature(answerKeyFile, renderMode);
 
-      if (cachedAnswerKey && cachedAnswerKey.grade === grade && cachedAnswerKey.signature === sig) {
+      if (hasReusableAnswerKey && cachedAnswerKey) {
         questionSchema = cachedAnswerKey.questionSchema;
         initialExcluded = cachedAnswerKey.excludedRefs;
-        setStatusMsg(`已沿用共用答案鍵（${questionSchema.length} 題），開始批改 ${cleanClassName}`);
+        setStatusMsg(
+          `已沿用${cachedAnswerKey.source === "cloud" ? "雲端" : ""}共用答案鍵（${questionSchema.length} 題），開始批改 ${cleanClassName}`,
+        );
         setProgress(15);
-      } else {
-        setStatusMsg("正在準備答案鍵…");
-        const isPdf = answerKeyFile.type === "application/pdf" || /\.pdf$/i.test(answerKeyFile.name);
-        const answerKey = isPdf
-          ? await prepareAnswerKeyPdf(
-              answerKeyFile,
-              renderMode,
-              (done, total) => setStatusMsg(`正在轉換答案鍵圖片 ${done}/${total} 頁…`),
-              message => setStatusMsg(`正在讀取答案鍵：${message}`),
-            )
-          : { images: await imageToBase64(answerKeyFile) };
-        setStatusMsg("正在分析答案鍵…");
-        const keyResp = await fetch("/api/analyze-answer-key", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...answerKey, grade }),
+      } else if (answerKeyFile) {
+        questionSchema = await analyzeAnswerKeyFile(answerKeyFile);
+        const sig = fileSignature(answerKeyFile, renderMode);
+        setCachedAnswerKey({
+          source: "file",
+          signature: sig,
+          name: answerKeyFile.name,
+          grade,
+          questionSchema,
+          excludedRefs: [],
         });
-        const keyData = await keyResp.json().catch(() => null);
-        if (!keyResp.ok || !keyData || keyData.error) {
-          throw new Error(`答案鍵分析失敗：${keyData?.error || `HTTP ${keyResp.status}`}`);
-        }
-        if (!Array.isArray(keyData.question_schema) || !keyData.question_schema.length) {
-          throw new Error("答案鍵未能識別出題目。請確認檔案列有題號及正確答案，並使用清晰的原檔。");
-        }
-        questionSchema = keyData.question_schema;
-        setCachedAnswerKey({ signature: sig, grade, questionSchema, excludedRefs: [] });
-        if (typeof keyData._model === "string" && keyData._model) setModelName(keyData._model);
         setStatusMsg(`已從答案鍵識別 ${questionSchema.length} 題`);
         setProgress(15);
+      } else {
+        throw new Error("缺少可用的答案鍵。");
       }
 
       const studentNames = namesText.trim().split("\n").filter(Boolean).map(n => n.trim());
@@ -846,7 +1255,7 @@ export default function MathAnalyzer() {
             <img src="/logo.png" alt="中華基督教會基慈小學校徽" className="masthead-crest" />
             <div className="masthead-titles">
               <h1>中華基督教會基慈小學 數學表現分析系統</h1>
-              <p className="masthead-subtitle">分班批改、紅筆識別與全級跨班弱點診斷工作台</p>
+              <p className="masthead-subtitle">全校雲端協作、分班紅筆識別與全級跨班弱點診斷工作台</p>
             </div>
           </div>
           <div className="masthead-meta">
@@ -857,14 +1266,36 @@ export default function MathAnalyzer() {
       </header>
 
       <main className="container">
+        {/* Shared Cloud Assessment Hub */}
+        <CloudHub
+          available={cloudAvailable}
+          loading={cloudLoading}
+          syncing={cloudSyncing}
+          assessments={cloudAssessments}
+          activeCloudId={activeCloudId}
+          notice={cloudNotice}
+          onRefresh={() => void fetchCloudList()}
+          onSelect={id => void loadCloudAssessment(id)}
+          onNewAssessment={startNewCloudAssessment}
+          onDelete={item => void deleteCloudAssessment(item)}
+        />
+
         {/* Asymmetric Two-Column Workbench */}
         <div className="workspace-grid">
           {/* Primary Left Sheet: Upload + Config + Run */}
           <section className="sheet" aria-label="試卷上傳與設定">
             <div className="sheet-top-banner">
               <div>
-                <h2>上傳試卷與共用答案鍵</h2>
-                <p className="section-desc">同一年級只需分析一次答案鍵，之後逐班上傳學生試卷 PDF 即可。</p>
+                <h2>
+                  {activeCloudId
+                    ? `正在協作雲端評估：${grade} ${assessmentLabel || "未命名評估"}`
+                    : "上傳試卷與共用答案鍵"}
+                </h2>
+                <p className="section-desc">
+                  {cloudKeyActive
+                    ? "已載入全校共用雲端答案鍵，各班老師只需選擇自己班別並上傳該班試卷 PDF 即可批改同步。"
+                    : "同一年級只需分析一次答案鍵並發布至雲端，各班老師即可直接共用批改。"}
+                </p>
               </div>
             </div>
 
@@ -873,10 +1304,10 @@ export default function MathAnalyzer() {
                 <div>
                   <div className="upload-field-label">
                     <span>全級共用答案鍵</span>
-                    <small>必填，同級只須分析一次</small>
+                    <small>{cloudKeyActive ? "已從雲端載入（可更換）" : "同級只須分析一次"}</small>
                   </div>
                   <div
-                    className={`upload-zone upload-zone-key ${answerKeyFile ? "has-file" : ""}`}
+                    className={`upload-zone upload-zone-key ${hasAnyAnswerKey ? "has-file" : ""}`}
                     onClick={() => answerKeyRef.current?.click()}
                   >
                     <input
@@ -889,25 +1320,83 @@ export default function MathAnalyzer() {
                     />
                     <div className="upload-icon"><IconCheckSheet /></div>
                     <div className="upload-copy">
-                      <strong>{answerKeyFile ? answerKeyFile.name : "選擇答案鍵檔案"}</strong>
-                      <span>{answerKeyFile ? "點擊更換檔案" : "支援 PDF、JPG 或 PNG"}</span>
+                      <strong>
+                        {answerKeyFile
+                          ? answerKeyFile.name
+                          : cloudKeyActive && cachedAnswerKey
+                            ? `雲端共用：${cachedAnswerKey.name}`
+                            : "選擇答案鍵檔案"}
+                      </strong>
+                      <span>
+                        {answerKeyFile
+                          ? "點擊更換，或按下方發布至雲端供全級共用"
+                          : cloudKeyActive && cachedAnswerKey
+                            ? `已備妥 ${cachedAnswerKey.questionSchema.length} 題，各班老師毋須重複上傳`
+                            : "支援 PDF、JPG 或 PNG"}
+                      </span>
                     </div>
                   </div>
-                  {answerKeyCacheValid && cachedAnswerKey && (
-                    <div className="key-cache-bar">
-                      <span>
-                        已解析 <strong>{cachedAnswerKey.questionSchema.length}</strong> 題
-                        {cachedAnswerKey.excludedRefs.length ? `（${cachedAnswerKey.excludedRefs.length} 題不計分）` : ""}，批改下一班將自動沿用。
-                      </span>
+
+                  {cloudAvailable && answerKeyFile && (
+                    <div style={{ marginTop: 8 }}>
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={analyzing}
-                        onClick={() => setCachedAnswerKey(null)}
+                        className="btn btn-primary btn-sm"
+                        disabled={analyzing || publishingKey}
+                        onClick={() => void publishAnswerKeyToCloud()}
                       >
-                        重新分析
+                        {publishingKey
+                          ? "正在解析並發布答案鍵至雲端…"
+                          : activeCloudId
+                            ? "解析並更新雲端共用答案鍵"
+                            : "先分析並發布共用答案鍵至雲端（讓各班老師直接共用）"}
                       </button>
                     </div>
+                  )}
+
+                  {hasReusableAnswerKey && cachedAnswerKey && (
+                    <div className="key-cache-bar">
+                      <span>
+                        {cachedAnswerKey.source === "cloud" ? "雲端共用答案鍵" : "已解析答案鍵"}：
+                        <strong>{cachedAnswerKey.questionSchema.length}</strong> 題
+                        {cachedAnswerKey.excludedRefs.length ? `（${cachedAnswerKey.excludedRefs.length} 題不計分）` : ""}
+                      </span>
+                      {cachedAnswerKey.source === "file" && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={analyzing}
+                          onClick={() => setCachedAnswerKey(null)}
+                        >
+                          重新分析
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {hasReusableAnswerKey && cachedAnswerKey && cachedAnswerKey.questionSchema.length > 0 && (
+                    <details style={{ marginTop: 8 }}>
+                      <summary style={{ fontSize: "var(--text-sm)", padding: "8px 12px" }}>
+                        查看共用答案鍵題目明細（{cachedAnswerKey.questionSchema.length} 題）
+                      </summary>
+                      <div className="inner" style={{ maxHeight: 240, overflowY: "auto", padding: 10 }}>
+                        <table>
+                          <thead>
+                            <tr><th>題號</th><th>分值</th><th>範疇／主題</th><th>正確答案</th></tr>
+                          </thead>
+                          <tbody>
+                            {cachedAnswerKey.questionSchema.map(q => (
+                              <tr key={q.question_ref}>
+                                <td><strong>{q.question_ref}</strong></td>
+                                <td>{q.marks ?? "—"}</td>
+                                <td>{q.strand}{q.topic ? ` / ${q.topic}` : ""}</td>
+                                <td>{q.correct_answer || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
                   )}
                 </div>
 
@@ -968,7 +1457,7 @@ export default function MathAnalyzer() {
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="assessment-input">評估名稱（選填）</label>
+                  <label htmlFor="assessment-input">評估名稱（雲端標題）</label>
                   <input
                     id="assessment-input"
                     value={assessmentLabel}
@@ -1057,9 +1546,11 @@ export default function MathAnalyzer() {
 
             <div className="sheet-section action-bar">
               <span style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)" }}>
-                {studentPdf && answerKeyFile
-                  ? `就緒：準備批改「${className.trim() || `${gradeNumber}班`}」`
-                  : "請先上傳答案鍵與該班試卷 PDF"}
+                {studentPdf && hasAnyAnswerKey
+                  ? `就緒：批改「${className.trim() || `${gradeNumber}班`}」${cloudAvailable ? "並自動同步至雲端" : ""}`
+                  : hasAnyAnswerKey
+                    ? "答案鍵已就緒，請上傳該班試卷 PDF"
+                    : "請先上傳答案鍵（或從雲端載入評估）及該班試卷 PDF"}
               </span>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 {classBatches.length > 0 && !analyzing && !reviewRun && (
@@ -1070,14 +1561,14 @@ export default function MathAnalyzer() {
                 <button
                   type="button"
                   className="btn btn-crimson btn-lg"
-                  disabled={!studentPdf || !answerKeyFile || analyzing || publishingReport}
+                  disabled={!studentPdf || !hasAnyAnswerKey || analyzing || publishingReport || publishingKey}
                   onClick={runAnalysis}
                 >
                   {analyzing
                     ? `正在批改 ${className.trim() || "班級"}…`
                     : reviewRun
                       ? `重新批改 ${className.trim() || "本班"}`
-                      : `開始批改並加入「${className.trim() || `${gradeNumber}班`}」`}
+                      : `開始批改「${className.trim() || `${gradeNumber}班`}」${cloudAvailable ? "並同步雲端" : ""}`}
                 </button>
               </div>
             </div>
@@ -1089,13 +1580,15 @@ export default function MathAnalyzer() {
               <h2>已收錄班別（{classBatches.length}）</h2>
               {classBatches.length > 0 && (
                 <button type="button" className="btn btn-danger-ghost btn-sm" onClick={clearAllBatches}>
-                  清空全部
+                  {activeCloudId ? "切換新評估" : "清空全部"}
                 </button>
               )}
             </div>
             <div className="sheet-section">
               <p className="section-desc" style={{ marginTop: 0 }}>
-                逐班批改自動收錄於此，或由各班科任老師各自匯出 JSON 後一次多選合併成全級數據。
+                {activeCloudId
+                  ? "此清單已連接雲端評估，任何班別批改完成均會自動儲存並供全校老師即時查看。"
+                  : "逐班批改將自動收錄並同步至雲端；亦支援 JSON 離線備份及多檔合併。"}
               </p>
 
               {importNotice && (
@@ -1118,13 +1611,14 @@ export default function MathAnalyzer() {
                           </div>
                           <div className="ledger-row-meta">
                             {batch.grade}，{agg?.valid_students ?? 0} 人，弱題 {agg?.weak_questions.length ?? 0} 題
+                            {batch.updatedBy ? ` · ${batch.updatedBy.split(" ")[0]}` : ""}
                           </div>
                         </div>
                         <div className="ledger-row-actions">
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportSingleClassJson(batch)}>
                             匯出
                           </button>
-                          <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => removeClassBatch(batch.className)}>
+                          <button type="button" className="btn btn-danger-ghost btn-sm" onClick={() => void removeClassBatch(batch.className)}>
                             移除
                           </button>
                         </div>
@@ -1134,11 +1628,21 @@ export default function MathAnalyzer() {
                 </div>
               ) : (
                 <div className="ledger-empty">
-                  尚未收錄任何班級。完成第一班批改，或直接匯入已儲存的班級 JSON 檔案，即可於下方查看分析報表。
+                  尚未收錄任何班級。完成第一班批改，或於上方雲端評估庫載入已儲存的評估，即可查看分班與全級報表。
                 </div>
               )}
 
               <div className="ledger-footer-actions">
+                {cloudAvailable && !activeCloudId && classBatches.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-crimson"
+                    disabled={cloudSyncing}
+                    onClick={() => void saveLocalBatchesToCloud(classBatches)}
+                  >
+                    {cloudSyncing ? "正在同步至雲端…" : "儲存目前全部班別至雲端"}
+                  </button>
+                )}
                 <input
                   ref={jsonImportRef}
                   type="file"
@@ -1153,11 +1657,11 @@ export default function MathAnalyzer() {
                   disabled={analyzing || publishingReport}
                   onClick={() => jsonImportRef.current?.click()}
                 >
-                  匯入班級或全級 JSON（支援多檔合併）
+                  匯入班級或全級 JSON（離線合併）
                 </button>
                 {classBatches.length > 0 && (
                   <button type="button" className="btn btn-primary" onClick={exportAllClassesJson}>
-                    匯出{classBatches.length >= 2 ? "全級合併" : "本班"}數據 (.json)
+                    匯出{classBatches.length >= 2 ? "全級合併" : "本班"}備份 (.json)
                   </button>
                 )}
               </div>
@@ -1180,10 +1684,10 @@ export default function MathAnalyzer() {
         )}
 
         {/* Progress */}
-        {!reviewRun && (analyzing || progress > 0) && (
+        {!reviewRun && (analyzing || publishingKey || progress > 0) && (
           <div className="card" style={{ marginTop: 22 }}>
             <div className="progress-head">
-              <div>{statusMsg}</div>
+              <div>{statusMsg || "處理中…"}</div>
               <strong>{progress}%</strong>
             </div>
             <div className="progress-bar"><div className="fill" style={{ width: `${progress}%` }} /></div>
@@ -1222,7 +1726,8 @@ export default function MathAnalyzer() {
                 <p className="results-subtitle">
                   {reportAssessmentLabel ? `${reportAssessmentLabel}，` : ""}
                   共 {activeAgg.valid_students} 位有效學生，平均分 {activeAgg.class_average}%
-                  {!hasMultipleClasses ? "（再加入一班即可解鎖全級總覽與班別比較）" : ""}
+                  {activeCloudId ? "（已同步雲端）" : ""}
+                  {!hasMultipleClasses ? " — 再加入一班即可解鎖全級總覽與班別比較" : ""}
                 </p>
               </div>
 
@@ -1335,7 +1840,7 @@ export default function MathAnalyzer() {
               <div className="card">
                 <h3>匯出分析報告與數據檔</h3>
                 <p className="section-desc" style={{ marginBottom: 16 }}>
-                  可下載完整 HTML 分析報告供離線閱讀或列印（全級報告自動附帶跨班比較表）；亦可匯出 JSON 數據檔以便日後合併其他班別。
+                  可下載完整 HTML 分析報告供離線閱讀或列印（全級報告自動附帶跨班比較表）；亦可匯出 JSON 數據檔作離線備份。
                 </p>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <button

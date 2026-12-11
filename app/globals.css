@@ -190,6 +190,170 @@ h4 {
   font-weight: 600;
 }
 
+/* ── Cloud Shared Assessment Hub ── */
+.cloud-hub {
+  margin-bottom: 18px;
+}
+
+.cloud-hub-head {
+  background: linear-gradient(90deg, #1D2263 0%, #263180 100%);
+  color: #FFFFFF;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cloud-hub-head h2 {
+  color: #FFFFFF;
+}
+
+.cloud-hub-sub {
+  font-size: var(--text-sm);
+  color: rgba(255, 255, 255, 0.85);
+  margin-top: 2px;
+}
+
+.cloud-hub-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-hub-actions .btn-secondary {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.cloud-hub-actions .btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: #FFFFFF;
+}
+
+.cloud-hub-actions .btn-primary {
+  background: var(--amber-bright);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.cloud-hub-actions .btn-primary:hover:not(:disabled) {
+  background: #FBBF24;
+}
+
+.cloud-sync-pill {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: #FDE68A;
+}
+
+.cloud-hub-body {
+  padding: 16px 20px;
+}
+
+.cloud-empty {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
+.cloud-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.cloud-card {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: #FAFCFF;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+
+.cloud-card.is-active {
+  border-color: var(--cobalt);
+  background: var(--cobalt-tint);
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.14);
+}
+
+.cloud-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-grade-tag {
+  background: var(--brand);
+  color: #FFFFFF;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.cloud-card-title {
+  font-size: var(--text-body);
+  color: var(--ink);
+  flex: 1;
+  min-width: 120px;
+}
+
+.cloud-active-tag {
+  background: var(--emerald);
+  color: #FFFFFF;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.cloud-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.cloud-class-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cloud-class-badge {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--brand);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+
+.cloud-class-pending {
+  font-size: 0.8rem;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.cloud-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 /* ── Main Container & Compact Energetic Workspace ── */
 .container {
   max-width: 1280px;

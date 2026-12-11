@@ -213,11 +213,38 @@ export function TeacherReview({ run, busy, error, onMark, onToggleExcluded, onFi
         <div className="review-viewer">
           <div className="review-view-toggle" aria-label="預覽檔案">
             <button type="button" className="btn btn-secondary btn-sm" aria-pressed={view === "paper"} onClick={() => setView("paper")}>學生試卷</button>
-            <button type="button" className="btn btn-secondary btn-sm" aria-pressed={view === "key"} onClick={() => setView("key")}>答案鍵原檔</button>
+            <button type="button" className="btn btn-secondary btn-sm" aria-pressed={view === "key"} onClick={() => setView("key")}>
+              {run.answerKeyFile ? "答案鍵原檔" : "雲端共用答案鍵"}
+            </button>
           </div>
-          {view === "paper"
-            ? <ReviewSource key={`paper-${paper.index}`} file={run.studentPdf} label="試卷" firstPage={paper.startPage} lastPage={paper.endPage} />
-            : <ReviewSource key="key" file={run.answerKeyFile} label="答案鍵" firstPage={1} />}
+          {view === "paper" ? (
+            <ReviewSource key={`paper-${paper.index}`} file={run.studentPdf} label="試卷" firstPage={paper.startPage} lastPage={paper.endPage} />
+          ) : run.answerKeyFile ? (
+            <ReviewSource key="key" file={run.answerKeyFile} label="答案鍵" firstPage={1} />
+          ) : (
+            <div className="review-source">
+              <div className="review-source-bar">
+                <span>雲端共用答案鍵（共 {run.answerKey.length} 題）</span>
+              </div>
+              <div className="review-document" style={{ background: "#FFFFFF" }}>
+                <table>
+                  <thead>
+                    <tr><th>題號</th><th>分值</th><th>範疇／主題</th><th>正確答案</th></tr>
+                  </thead>
+                  <tbody>
+                    {run.answerKey.map(q => (
+                      <tr key={q.question_ref}>
+                        <td><strong>{q.question_ref}</strong></td>
+                        <td>{q.marks ?? "—"}</td>
+                        <td>{q.strand}{q.topic ? ` / ${q.topic}` : ""}</td>
+                        <td>{q.correct_answer || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
         <div className="review-questions">
           {paper.readError && <p className="info-box">部分頁面未能完成 AI 批改。{paper.readError}</p>}

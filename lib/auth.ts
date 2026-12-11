@@ -101,6 +101,12 @@ export function sessionCookieOptions(maxAgeSeconds: number) {
 
 export const SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60;
 
+export async function getSessionClaims(req: NextRequest): Promise<SessionClaims | null> {
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  return verifySessionToken(token);
+}
+
 /**
  * Guard for API routes. Returns a 401 NextResponse if the caller is not
  * authenticated, or null if the request may proceed. When SESSION_SECRET is
@@ -111,8 +117,7 @@ export async function requireAuth(req: NextRequest): Promise<NextResponse | null
     console.warn("[auth] SESSION_SECRET not set — API routes are UNPROTECTED. Set it to enable enforcement.");
     return null;
   }
-  const token = req.cookies.get(SESSION_COOKIE)?.value;
-  const claims = token ? await verifySessionToken(token) : null;
+  const claims = await getSessionClaims(req);
   if (!claims) {
     return NextResponse.json({ error: "未登入或登入已過期，請重新登入。", auth_required: true }, { status: 401 });
   }

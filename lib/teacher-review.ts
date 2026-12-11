@@ -25,7 +25,7 @@ export interface GradingRun {
   className: string;
   classLabel: string;
   studentPdf: File;
-  answerKeyFile: File;
+  answerKeyFile?: File | null;
   answerKey: AnswerKeyQuestion[];
   papers: GradingPaper[];
   excluded: Set<string>;

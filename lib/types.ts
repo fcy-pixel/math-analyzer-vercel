@@ -78,6 +78,50 @@ export interface ClassBatch {
   studentResults: StudentResult[];
   insights: ClassInsights | null;
   updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface CloudClassSummary {
+  className: string;
+  studentCount: number;
+  averageScore: number;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface CloudAssessmentSummary {
+  id: string;
+  grade: string;
+  title: string;
+  pagesPerStudent: number;
+  markingMode: MarkingMode;
+  answerKeyName: string;
+  questionCount: number;
+  excludedCount: number;
+  hasGradeInsights: boolean;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  classes: CloudClassSummary[];
+  totalStudents: number;
+}
+
+export interface CloudAssessmentDetail {
+  id: string;
+  grade: string;
+  title: string;
+  pagesPerStudent: number;
+  markingMode: MarkingMode;
+  answerKeyName: string;
+  answerKey: AnswerKeyQuestion[];
+  excludedRefs: string[];
+  gradeInsights: ClassInsights | null;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  classes: ClassBatch[];
 }
 
 export interface AssessmentExportPayload {
