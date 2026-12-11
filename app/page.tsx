@@ -55,7 +55,7 @@ import {
 import { TabClassCompare } from "@/app/components/class-compare";
 
 const DEFAULT_TEXT_MODEL = "qwen-max";
-const KEITSZ_SUFFIXES = ["信", "望", "愛", "德", "智"];
+const KEITSZ_SUFFIXES = ["信", "望", "愛", "智"];
 
 type TabId =
   | "overview"

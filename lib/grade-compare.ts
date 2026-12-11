@@ -12,7 +12,7 @@ import type {
   StudentResult,
 } from "./types";
 
-const KEITSZ_CLASS_ORDER = ["信", "望", "愛", "德", "智", "仁", "義", "禮"];
+const KEITSZ_CLASS_ORDER = ["信", "望", "愛", "智"];
 
 export function studentPracticeKey(student: Pick<StudentResult, "student_name" | "class_name">): string {
   return student.class_name ? `${student.class_name}::${student.student_name}` : student.student_name;
